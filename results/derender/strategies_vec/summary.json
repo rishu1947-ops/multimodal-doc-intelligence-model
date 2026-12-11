@@ -1,0 +1,174 @@
+{
+  "val/vector": {
+    "ALL": {
+      "n_charts": 150,
+      "json_valid": 0.8267,
+      "cell_precision": 0.9967,
+      "cell_recall": 0.8891,
+      "cell_f1": 0.9398,
+      "mean_chart_f1": 0.8202,
+      "perfect_charts": 0.8,
+      "x_acc": 0.8215
+    },
+    "labels=estimate": {
+      "n_charts": 51,
+      "json_valid": 0.9804,
+      "cell_precision": 0.9926,
+      "cell_recall": 0.9728,
+      "cell_f1": 0.9826,
+      "mean_chart_f1": 0.9739,
+      "perfect_charts": 0.9216,
+      "x_acc": 0.9804
+    },
+    "labels=printed": {
+      "n_charts": 99,
+      "json_valid": 0.7475,
+      "cell_precision": 1.0,
+      "cell_recall": 0.8325,
+      "cell_f1": 0.9086,
+      "mean_chart_f1": 0.741,
+      "perfect_charts": 0.7374,
+      "x_acc": 0.7396
+    },
+    "type=bar": {
+      "n_charts": 31,
+      "json_valid": 1.0,
+      "cell_precision": 1.0,
+      "cell_recall": 0.9617,
+      "cell_f1": 0.9805,
+      "mean_chart_f1": 0.9795,
+      "perfect_charts": 0.9677,
+      "x_acc": 0.9749
+    },
+    "type=combo": {
+      "n_charts": 16,
+      "json_valid": 1.0,
+      "cell_precision": 0.9798,
+      "cell_recall": 0.9798,
+      "cell_f1": 0.9798,
+      "mean_chart_f1": 0.9793,
+      "perfect_charts": 0.8125,
+      "x_acc": 1.0
+    },
+    "type=grouped_bar": {
+      "n_charts": 18,
+      "json_valid": 1.0,
+      "cell_precision": 1.0,
+      "cell_recall": 1.0,
+      "cell_f1": 1.0,
+      "mean_chart_f1": 1.0,
+      "perfect_charts": 1.0,
+      "x_acc": 1.0
+    },
+    "type=hbar": {
+      "n_charts": 10,
+      "json_valid": 1.0,
+      "cell_precision": 1.0,
+      "cell_recall": 1.0,
+      "cell_f1": 1.0,
+      "mean_chart_f1": 1.0,
+      "perfect_charts": 1.0,
+      "x_acc": 1.0
+    },
+    "type=line": {
+      "n_charts": 25,
+      "json_valid": 0.96,
+      "cell_precision": 1.0,
+      "cell_recall": 0.968,
+      "cell_f1": 0.9838,
+      "mean_chart_f1": 0.96,
+      "perfect_charts": 0.96,
+      "x_acc": 0.96
+    },
+    "type=pie": {
+      "n_charts": 16,
+      "json_valid": 0.0,
+      "cell_precision": 0.0,
+      "cell_recall": 0.0,
+      "cell_f1": 0.0,
+      "mean_chart_f1": 0.0,
+      "perfect_charts": 0.0,
+      "x_acc": 0.0
+    },
+    "type=stacked_bar": {
+      "n_charts": 25,
+      "json_valid": 1.0,
+      "cell_precision": 1.0,
+      "cell_recall": 1.0,
+      "cell_f1": 1.0,
+      "mean_chart_f1": 1.0,
+      "perfect_charts": 1.0,
+      "x_acc": 1.0
+    },
+    "type=waterfall": {
+      "n_charts": 9,
+      "json_valid": 0.0,
+      "cell_precision": 0.0,
+      "cell_recall": 0.0,
+      "cell_f1": 0.0,
+      "mean_chart_f1": 0.0,
+      "perfect_charts": 0.0,
+      "x_acc": 0.0
+    },
+    "_methods": {
+      "vector": 124,
+      "null": 26
+    }
+  },
+  "real/vector": {
+    "ALL": {
+      "n_charts": 4,
+      "json_valid": 0.75,
+      "cell_precision": 1.0,
+      "cell_recall": 0.561,
+      "cell_f1": 0.7188,
+      "mean_chart_f1": 0.75,
+      "perfect_charts": 0.75,
+      "x_acc": 0.75
+    },
+    "labels=estimate": {
+      "n_charts": 1,
+      "json_valid": 0.0,
+      "cell_precision": 0.0,
+      "cell_recall": 0.0,
+      "cell_f1": 0.0,
+      "mean_chart_f1": 0.0,
+      "perfect_charts": 0.0,
+      "x_acc": 0.0
+    },
+    "labels=printed": {
+      "n_charts": 3,
+      "json_valid": 1.0,
+      "cell_precision": 1.0,
+      "cell_recall": 1.0,
+      "cell_f1": 1.0,
+      "mean_chart_f1": 1.0,
+      "perfect_charts": 1.0,
+      "x_acc": 1.0
+    },
+    "type=line": {
+      "n_charts": 1,
+      "json_valid": 0.0,
+      "cell_precision": 0.0,
+      "cell_recall": 0.0,
+      "cell_f1": 0.0,
+      "mean_chart_f1": 0.0,
+      "perfect_charts": 0.0,
+      "x_acc": 0.0
+    },
+    "type=stacked_bar": {
+      "n_charts": 3,
+      "json_valid": 1.0,
+      "cell_precision": 1.0,
+      "cell_recall": 1.0,
+      "cell_f1": 1.0,
+      "mean_chart_f1": 1.0,
+      "perfect_charts": 1.0,
+      "x_acc": 1.0
+    },
+    "_methods": {
+      "vector": 3,
+      "null": 1
+    }
+  }
+}

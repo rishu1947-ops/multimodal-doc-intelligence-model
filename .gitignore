@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# large / regenerable
+checkpoints/
+dist/
+data/synth_charts/
+data/synth_charts_pdf/
+results/derender/strategies/
+# third-party source document (download separately; see README)
+annual-report.pdf

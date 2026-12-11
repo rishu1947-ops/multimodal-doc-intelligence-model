@@ -1,0 +1,112 @@
+{
+  "ALL": {
+    "n_charts": 150,
+    "json_valid": 1.0,
+    "cell_precision": 0.7196,
+    "cell_recall": 0.6482,
+    "cell_f1": 0.682,
+    "mean_chart_f1": 0.6207,
+    "perfect_charts": 0.42,
+    "x_acc": 0.9753
+  },
+  "labels=estimate": {
+    "n_charts": 51,
+    "json_valid": 1.0,
+    "cell_precision": 0.6902,
+    "cell_recall": 0.6902,
+    "cell_f1": 0.6902,
+    "mean_chart_f1": 0.7425,
+    "perfect_charts": 0.4314,
+    "x_acc": 0.9634
+  },
+  "labels=printed": {
+    "n_charts": 99,
+    "json_valid": 1.0,
+    "cell_precision": 0.7434,
+    "cell_recall": 0.6198,
+    "cell_f1": 0.676,
+    "mean_chart_f1": 0.558,
+    "perfect_charts": 0.4141,
+    "x_acc": 0.9815
+  },
+  "type=bar": {
+    "n_charts": 31,
+    "json_valid": 1.0,
+    "cell_precision": 0.931,
+    "cell_recall": 0.8852,
+    "cell_f1": 0.9076,
+    "mean_chart_f1": 0.8943,
+    "perfect_charts": 0.7742,
+    "x_acc": 0.9355
+  },
+  "type=combo": {
+    "n_charts": 16,
+    "json_valid": 1.0,
+    "cell_precision": 0.6256,
+    "cell_recall": 0.6162,
+    "cell_f1": 0.6209,
+    "mean_chart_f1": 0.6127,
+    "perfect_charts": 0.4375,
+    "x_acc": 1.0
+  },
+  "type=grouped_bar": {
+    "n_charts": 18,
+    "json_valid": 1.0,
+    "cell_precision": 0.7975,
+    "cell_recall": 0.7975,
+    "cell_f1": 0.7975,
+    "mean_chart_f1": 0.8403,
+    "perfect_charts": 0.5556,
+    "x_acc": 0.9889
+  },
+  "type=hbar": {
+    "n_charts": 10,
+    "json_valid": 1.0,
+    "cell_precision": 0.1429,
+    "cell_recall": 0.0877,
+    "cell_f1": 0.1087,
+    "mean_chart_f1": 0.0975,
+    "perfect_charts": 0.0,
+    "x_acc": 1.0
+  },
+  "type=line": {
+    "n_charts": 25,
+    "json_valid": 1.0,
+    "cell_precision": 0.8129,
+    "cell_recall": 0.8081,
+    "cell_f1": 0.8105,
+    "mean_chart_f1": 0.8494,
+    "perfect_charts": 0.4,
+    "x_acc": 1.0
+  },
+  "type=pie": {
+    "n_charts": 16,
+    "json_valid": 1.0,
+    "cell_precision": 0.3333,
+    "cell_recall": 0.0133,
+    "cell_f1": 0.0256,
+    "mean_chart_f1": 0.0208,
+    "perfect_charts": 0.0,
+    "x_acc": 0.9844
+  },
+  "type=stacked_bar": {
+    "n_charts": 25,
+    "json_valid": 1.0,
+    "cell_precision": 0.6233,
+    "cell_recall": 0.6233,
+    "cell_f1": 0.6233,
+    "mean_chart_f1": 0.6555,
+    "perfect_charts": 0.48,
+    "x_acc": 0.9733
+  },
+  "type=waterfall": {
+    "n_charts": 9,
+    "json_valid": 1.0,
+    "cell_precision": 0.2593,
+    "cell_recall": 0.1273,
+    "cell_f1": 0.1707,
+    "mean_chart_f1": 0.169,
+    "perfect_charts": 0.0,
+    "x_acc": 0.9352
+  }
+}

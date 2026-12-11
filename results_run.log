@@ -1,0 +1,15 @@
+[full_page] OK  gs25-c-firmrev-2019    gold=36.55      pred=36.55          3.9s
+[full_page] --  gs25-c-firmrev-apple   gold=2.26       pred=60.54          3.4s
+[full_page] OK  gs25-c-firmrev-growth  gold=59.45      pred=59.04          3.7s
+[full_page] OK  gs25-c-fin-total-2025  gold=11.45      pred=11.45          4.1s
+[full_page] --  gs25-c-fin-ficc-2023   gold=2.83       pred=7.89           3.0s
+[full_page] OK  gs25-c-fin-eq-2024     gold=5.5        pred=5.5            3.2s
+[full_page] --  gs25-c-fin-share-2022  gold=28         pred=2.87           6.5s
+[full_page] OK  gs25-c-fin-cagr        gold=17         pred=17.0           6.4s
+[full_page] --  gs25-c-fin-eq-first5   gold=2023       pred=2024           4.6s
+[full_page] --  gs25-c-fin-ficc-growth gold=111.44     pred=-29.54         4.5s
+[full_page] OK  gs25-c-awm-total-2021  gold=9.4        pred=9.4            5.6s
+[full_page] --  gs25-c-awm-fees-2022   gold=8.77       pred=2.58           3.8s
+[full_page] --  gs25-c-awm-pbl-2025    gold=3.35       pred=14.89          3.5s
+[full_page] --  gs25-c-awm-yoy-2025    gold=11.95      pred=10.7           4.2s
+[full_page] OK  gs25-c-awm-pbl-max     gold=2025       pred=2025           4.6s
