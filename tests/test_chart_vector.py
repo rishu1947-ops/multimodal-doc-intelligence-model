@@ -30,20 +30,33 @@ def test_real_vector_charts_exact(rid, page, bbox):
 
 
 def test_synthetic_supported_types_mostly_exact(tmp_path):
-    """Bars/stacked/grouped/hbar/lines rendered to PDF: the parser should recover them."""
+    """Every synthetic type rendered to PDF (bars, lines, combos, pies, waterfalls): the parser
+    should recover nearly all of them."""
     (tmp_path / "val").mkdir()
     n_ok = n = 0
     for i in range(40):
         r = json.loads(render_one((str(tmp_path), 7, i, "val", "pdf")))
-        if r["type"] in ("pie", "waterfall"):
-            continue
         t = parse_vector_chart(fitz.open(tmp_path / r["pdf"])[0], r["bbox"])
         n += 1
         n_ok += score_table(t, r["target"], 0.01 if r["labels_printed"] else 0.05)["f1"] >= 0.99
-    assert n >= 20 and n_ok / n >= 0.85
+    assert n == 40 and n_ok / n >= 0.85
 
 
 def test_raster_region_returns_none():
     if not PDF.exists():
         pytest.skip("annual report not present")
     assert parse_vector_chart(fitz.open(PDF)[260], [34, 153, 290, 266]) is None
+
+
+@pytest.mark.parametrize("ctype", ["pie", "waterfall"])
+def test_synthetic_pies_and_waterfalls_exact(tmp_path, ctype):
+    (tmp_path / "val").mkdir()
+    n_ok = n = 0
+    for i in range(120):
+        r = json.loads(render_one((str(tmp_path), 11, i, "val", "pdf")))
+        if r["type"] != ctype:
+            continue
+        t = parse_vector_chart(fitz.open(tmp_path / r["pdf"])[0], r["bbox"])
+        n += 1
+        n_ok += t is not None and t["type"] == ctype and score_table(t, r["target"])["f1"] >= 0.99
+    assert n >= 5 and n_ok / n >= 0.9

@@ -6,6 +6,10 @@ Conditions
   page_text  - native PDF text layer only, no image (the "OCR -> text LLM" alternative)
   crop_text  - evidence crop(s) + the exact native text inside each crop, with positions
                (report: use native PDF text wherever it exists; the VLM only has to ground it)
+  tools      - evidence crop(s) + STRUCTURED evidence (charts -> data tables via the vector parser
+               or VLM derenderer, tables -> rows, text -> exact text) + a calculator: the model
+               writes arithmetic as `CALC: <expr>` and Python computes it (qa_tools.py)
+  tools_noimg - same as tools without the images
 
 Usage
   python -m docintel.baseline --golden data/goldman_2025/golden.jsonl \
@@ -21,6 +25,7 @@ from pathlib import Path
 
 from . import ingest
 from .backends import GPUPlacementError, make_backend
+from .qa_tools import apply_calculator, build_context
 from .scoring import score
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +42,30 @@ PROMPT = (
     "Think briefly, then finish with exactly one final line of the form:\n"
     "ANSWER: <value>"
 )
+SYSTEM_TOOLS = (
+    "You are a meticulous financial analyst answering questions about a company's annual report. "
+    "Answer only from the evidence. The data tables were extracted from the document for you: "
+    "copy numbers from them exactly. Never do arithmetic yourself. If the answer needs any "
+    "calculation, write it as a Python expression on a line starting with 'CALC:' using only "
+    "numbers copied from the evidence; it will be computed for you. "
+    "If the evidence does not contain what is asked (e.g. a year that is not shown), "
+    "reply ANSWER: CANNOT_DETERMINE."
+)
+PROMPT_TOOLS = (
+    "Examples of the required format:\n"
+    "- Q: What was X in 2023? -> ANSWER: 7.41\n"
+    "- Q: By what percentage did X grow from 2021 to 2025? -> CALC: (8.62 / 5.17 - 1) * 100\n"
+    "  ANSWER: CALC\n"
+    "- Q: What was the compound annual growth rate over 4 years? -> CALC: ((182.40 / 100) ** (1 / 4) - 1) * 100\n"
+    "  ANSWER: CALC\n"
+    "- Q: What was A excluding B? -> CALC: 23.05 - 6.48\n  ANSWER: CALC\n"
+    "- Q: Which year had the highest X? -> ANSWER: 2019\n"
+    "- Q: What was X in a year the evidence does not show? -> ANSWER: CANNOT_DETERMINE\n\n"
+    "Question: {question}\n"
+    "{unit_hint}"
+    "Name the evidence row/column you use in one short line, then give CALC (only if arithmetic "
+    "is needed) and finish with the ANSWER line."
+)
 UNIT_HINTS = {
     "usd_bn": "Give the number in billions of US dollars (e.g. 12.34).\n",
     "usd_mn": "Give the number in millions of US dollars (e.g. 123).\n",
@@ -51,9 +80,13 @@ def load_golden(path: Path) -> list[dict]:
         return [json.loads(ln) for ln in f if ln.strip() and not ln.startswith("//")]
 
 
-def build_inputs(item: dict, condition: str, pdf: Path) -> tuple[list[bytes], str]:
+def build_inputs(item: dict, condition: str, pdf: Path, vlm=None) -> tuple[list[bytes], str]:
     """Return (images, extra_text_context) for an item under a condition."""
     ev = item["evidence"]
+    if condition in ("tools", "tools_noimg"):
+        ctx, _ = build_context(item, pdf, vlm)
+        imgs = [] if condition == "tools_noimg" else [ingest.render_crop(pdf, e["page"], e["bbox"]) for e in ev]
+        return imgs, ctx
     if condition == "full_page":
         pages = sorted({e["page"] for e in ev})
         return [ingest.render_page(pdf, p) for p in pages], ""
@@ -91,14 +124,18 @@ def run(golden_path: Path, model: str, conditions: list[str], out_dir: Path,
         for cond in conditions:
             for it in items:
                 pdf = ROOT / it["doc"]
-                images, ctx = build_inputs(it, cond, pdf)
-                prompt = PROMPT.format(question=it["question"],
-                                       unit_hint=UNIT_HINTS.get(it.get("unit", ""), ""))
+                tools = cond.startswith("tools")
+                images, ctx = build_inputs(it, cond, pdf, vlm if tools else None)
+                prompt = (PROMPT_TOOLS if tools else PROMPT).format(
+                    question=it["question"], unit_hint=UNIT_HINTS.get(it.get("unit", ""), ""))
                 if ctx:
-                    prompt = f"Document text:\n{ctx}\n\n{prompt}"
+                    prompt = f"{'Evidence' if tools else 'Document text'}:\n{ctx}\n\n{prompt}"
+                calc = {}
                 try:
-                    resp = vlm.ask(prompt, images=images, system=SYSTEM)
+                    resp = vlm.ask(prompt, images=images, system=SYSTEM_TOOLS if tools else SYSTEM)
                     text, lat, usage, err = resp.text, resp.latency_s, resp.usage, None
+                    if tools:
+                        text, calc = apply_calculator(text)
                 except GPUPlacementError:
                     raise  # never silently fall back to CPU
                 except Exception as e:  # keep the run going; record the failure
@@ -111,7 +148,7 @@ def run(golden_path: Path, model: str, conditions: list[str], out_dir: Path,
                     "question": it["question"], "gold": it["answer"],
                     "parsed": s.parsed, "correct": s.correct, "abstained": s.abstained,
                     "score_reason": s.reason, "raw": text, "latency_s": round(lat, 2),
-                    "usage": usage, "n_images": len(images), "error": err,
+                    "usage": usage, "n_images": len(images), "error": err, **calc,
                 }
                 fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fout.flush()
@@ -170,7 +207,7 @@ def main() -> None:
     ap.add_argument("--num-ctx", type=int, default=8192)
     ap.add_argument("--base-url", default=None)
     ap.add_argument("--conditions", nargs="+",
-                    default=["full_page", "crop", "page_text", "crop_text"])
+                    default=["full_page", "crop", "page_text", "crop_text", "tools"])
     ap.add_argument("--out", type=Path, default=ROOT / "results")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--ids", nargs="*", default=None)

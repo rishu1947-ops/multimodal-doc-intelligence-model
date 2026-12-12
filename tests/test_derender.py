@@ -63,3 +63,15 @@ def test_malformed_model_output_never_crashes():
         score_table(bad, GOLD)
     s = score_table({"x": ["2021", "2022"], "series": [{"name": "FICC financing", "values": {"a": 2.01, "b": 2.87}}]}, GOLD)
     assert s["correct"] == 2
+
+
+def test_transposed_single_series_is_folded():
+    """One series per category with a scalar each (a common small-VLM layout) scores like the canonical form."""
+    gold = {"title": "Mix", "unit": "%", "type": "pie", "x": ["A", "B", "C"],
+            "series": [{"name": "share", "values": [52, 17, 31]}]}
+    out = ('{"title": "Mix", "unit": "%", "type": "pie", "x": ["A", "C", "B"], "series": ['
+           '{"name": "A", "values": 52}, {"name": "C", "values": "31"}, {"name": "B", "values": 17}]}')
+    assert score_table(parse_table(out), gold)["f1"] == 1.0
+    # genuine multi-series output with list values is left alone
+    multi = '{"x": ["2024"], "series": [{"name": "A", "values": [1]}, {"name": "B", "values": [2]}]}'
+    assert len(parse_table(multi)["series"]) == 2

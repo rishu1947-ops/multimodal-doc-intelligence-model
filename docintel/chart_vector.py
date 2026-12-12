@@ -11,11 +11,12 @@ model:
     measure bar ends / line vertices geometrically
 
 `parse_vector_chart` returns a table in the derender schema plus provenance, or None when the
-region doesn't look like a supported vector chart (pies, waterfalls, rasters); callers then fall
+region doesn't look like a supported vector chart (e.g. rasters); callers then fall
 back to the VLM.
 """
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter, defaultdict
 from statistics import median
@@ -90,7 +91,7 @@ def extract(page: fitz.Page, clip: fitz.Rect) -> dict:
         spans.append({"text": t, "rect": r, "cx": (r.x0 + r.x1) / 2, "cy": (r.y0 + r.y1) / 2,
                       "size": o["size"], "num": parse_num(t), "dir": o["dir"]})
     area = clip.width * clip.height
-    fills, strokes = [], []
+    fills, strokes, thin = [], [], []
     for d in page.get_drawings():
         r = fitz.Rect(d["rect"])
         if not r.intersects(clip):
@@ -99,6 +100,8 @@ def extract(page: fitz.Page, clip: fitz.Rect) -> dict:
             if r.width * r.height > 0.25 * area or _near_white(d["fill"]):
                 continue
             if r.width < 0.8 or r.height < 0.8:
+                if max(r.width, r.height) >= 2:   # hairline: a tiny step in a waterfall, or a rule
+                    thin.append({"rect": r, "color": _col(d["fill"]), "n_items": len(d["items"])})
                 continue
             fills.append({"rect": r, "color": _col(d["fill"]), "n_items": len(d["items"])})
         if d.get("color") is not None and "s" in d["type"]:
@@ -109,7 +112,7 @@ def extract(page: fitz.Page, clip: fitz.Rect) -> dict:
                         if not pts or abs(pts[-1].x - p.x) > 0.01 or abs(pts[-1].y - p.y) > 0.01:
                             pts.append(p)
             strokes.append({"rect": r, "color": _col(d["color"]), "pts": pts, "width": d.get("width") or 1})
-    return {"spans": spans, "fills": fills, "strokes": strokes, "clip": clip}
+    return {"spans": spans, "fills": fills, "strokes": strokes, "thin_fills": thin, "clip": clip}
 
 
 # ---------------------------------------------------------------- legend / title
@@ -204,6 +207,17 @@ def _tick_row(spans: list[dict], bound: float) -> list[dict]:
     return best if len(best) >= 2 else []
 
 
+def _text_row(spans: list[dict], key, tol: float = 2.5) -> list[dict]:
+    """The largest set of spans whose key (e.g. top edge) lies within tol of one anchor span's.
+    Tolerance-based, so labels a hair apart aren't split by a rounding boundary."""
+    best: list[dict] = []
+    for a in spans:
+        row = [s for s in spans if abs(key(s) - key(a)) <= tol]
+        if len(row) > len(best):
+            best = row
+    return best
+
+
 # ---------------------------------------------------------------- bars
 def _cluster(vals: list[float], tol: float) -> list[list[int]]:
     order = sorted(range(len(vals)), key=lambda i: vals[i])
@@ -269,9 +283,11 @@ def _parse_bars(ex: dict, bars: list[dict], legend: dict, horizontal: bool):
 
     # value-axis calibration for unlabelled bars
     if horizontal:
-        cal = _calibrate(_tick_row(spans, max(b["rect"].y1 for b in bars)), "x")
+        ticks = _tick_row(spans, max(b["rect"].y1 for b in bars))
+        cal = _calibrate(ticks, "x")
     else:
-        cal = _calibrate(_tick_column(spans, "left", min(b["rect"].x0 for b in bars)), "y")
+        ticks = _tick_column(spans, "left", min(b["rect"].x0 for b in bars))
+        cal = _calibrate(ticks, "y")
 
     used_spans = set()
 
@@ -339,7 +355,66 @@ def _parse_bars(ex: dict, bars: list[dict], legend: dict, horizontal: bool):
                                        ("grouped_bar" if len(series_vals) > 1 else "bar"))
     order = list(legend.values())
     series = sorted(series_vals.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 99)
-    return ctype, cats, series, {"printed": n_printed, "estimated": n_est}
+    notes = None if horizontal else _bar_notes(spans, stacks, assign, cat_index, len(cats), used_spans,
+                                               {id(t) for t in ticks} | leg_ids | {id(c) for c in labels_in_order},
+                                               label_beyond, stacked)
+    return ctype, cats, series, {"printed": n_printed, "estimated": n_est, "notes": notes}
+
+
+def _bar_notes(spans, stacks, assign, cat_index, n_cats, used, skip_ids, label_beyond, stacked) -> dict | None:
+    """Printed text the table doesn't hold, kept for question answering (not scored):
+    totals above stacks, rows of per-category numbers (e.g. 'As % of ... Net Revenues'), and
+    other numeric annotations ('+17% CAGR')."""
+    notes: dict = {}
+    if stacked:
+        totals = [None] * n_cats
+        for g, lab in zip(stacks, assign):
+            if len(g) < 2:
+                continue
+            u = fitz.Rect(g[0]["rect"])
+            for b in g[1:]:
+                u |= b["rect"]
+            j = label_beyond(u)
+            if j is not None:
+                used.add(j)
+                totals[cat_index[id(lab)]] = spans[j]["num"]
+        if any(v is not None for v in totals):
+            notes["totals"] = totals
+    centres = [(median((b["rect"].x0 + b["rect"].x1) / 2 for b in g), max(b["rect"].width for b in g),
+                cat_index[id(lab)]) for g, lab in zip(stacks, assign)]
+    free = [(j, s) for j, s in enumerate(spans) if j not in used and id(s) not in skip_ids]
+    aligned, other = [], []
+    for j, s in free:
+        if s["num"] is None:
+            continue
+        hit = [ci for cx, w, ci in centres if abs(s["cx"] - cx) <= max(4, 0.6 * w)]
+        (aligned if hit else other).append((s, hit[0] if hit else None))
+    rows = []
+    pool = list(aligned)
+    while pool:
+        row = _text_row([s for s, _ in pool], lambda s: s["cy"], tol=3.0)
+        ids = {id(s) for s in row}
+        vals = [None] * n_cats
+        for s, ci in pool:
+            if id(s) in ids:
+                vals[ci] = s["text"]
+        pool = [(s, ci) for s, ci in pool if id(s) not in ids]
+        if sum(v is not None for v in vals) >= 2:   # a real row spans several categories
+            cy = median(s["cy"] for s in row)
+            caps = [s for _, s in free if s["num"] is None and not _is_year_like(s["text"])
+                    and abs(s["cy"] - cy) <= 25]
+            cap = min(caps, key=lambda s: abs(s["cy"] - cy))["text"] if caps else ""
+            rows.append({"label": cap, "values": vals})
+        else:
+            other += [(s, None) for s in row]
+    if rows:
+        notes["rows"] = rows
+    other_txt = [s["text"] for s, _ in other]
+    other_txt += [s["text"] for _, s in free if s["num"] is None and re.search(r"\d", s["text"])
+                  and not _is_year_like(s["text"])]
+    if other_txt:
+        notes["other"] = other_txt
+    return notes or None
 
 
 # ---------------------------------------------------------------- lines
@@ -354,8 +429,7 @@ def _parse_lines(ex: dict, lines: list[dict], legend: dict, bars_present: bool):
                  and plot_left - 25 <= s["cx"] <= plot_right + 25]
     if len(cat_spans) < 2:
         return None
-    row = Counter(round(s["cy"] / 3) for s in cat_spans).most_common(1)[0][0]
-    cat_spans = sorted([s for s in cat_spans if round(s["cy"] / 3) == row], key=lambda s: s["cx"])
+    cat_spans = sorted(_text_row(cat_spans, lambda s: s["cy"], tol=3.0), key=lambda s: s["cx"])
     cats = [s["text"] for s in cat_spans]
     side = "right" if bars_present else "left"
     bound = plot_right if side == "right" else plot_left
@@ -395,12 +469,256 @@ def _parse_lines(ex: dict, lines: list[dict], legend: dict, bars_present: bool):
     return cats, series, {"printed": n_printed, "estimated": n_est}
 
 
+# ---------------------------------------------------------------- pies / donuts
+_NAME_PCT = re.compile(r"^(.*\S)\s+([+\-]?\d+(?:\.\d+)?)\s?%$")
+
+
+def _flatten(items) -> list[tuple[float, float]]:
+    """Path items -> polygon vertices; Bezier curves sampled at 9 points."""
+    pts: list[tuple[float, float]] = []
+
+    def add(x, y):
+        if not pts or abs(pts[-1][0] - x) > 1e-3 or abs(pts[-1][1] - y) > 1e-3:
+            pts.append((x, y))
+    for it in items:
+        if it[0] == "l":
+            for p in it[1:3]:
+                add(p.x, p.y)
+        elif it[0] == "c":
+            p0, p1, p2, p3 = it[1:5]
+            for k in range(9):
+                t = k / 8
+                a, b, c, d = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3
+                add(a * p0.x + b * p1.x + c * p2.x + d * p3.x, a * p0.y + b * p1.y + c * p2.y + d * p3.y)
+    return pts
+
+
+def _poly_area_centroid(pts) -> tuple[float, float, float]:
+    a = cx = cy = 0.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        w = x0 * y1 - x1 * y0
+        a += w
+        cx += (x0 + x1) * w
+        cy += (y0 + y1) * w
+    if abs(a) < 1e-9:
+        return 0.0, 0.0, 0.0
+    return abs(a) / 2, cx / (3 * a), cy / (3 * a)
+
+
+def _ang_diff(a: float, b: float) -> float:
+    d = (a - b) % (2 * math.pi)
+    return min(d, 2 * math.pi - d)
+
+
+def _parse_pie(page: fitz.Page, clip: fitz.Rect, ex: dict, legend: dict) -> dict | None:
+    """Wedges are filled paths with curves that together tile a disk (pie) or a ring (donut).
+    A wedge's share = its area / total area; its centroid lies on its bisector, which is where
+    the printed % label and category name are placed (or the name comes from the legend)."""
+    wedges = []
+    for d in page.get_drawings():
+        if d.get("fill") is None or "f" not in d["type"] or _near_white(d["fill"]):
+            continue
+        if not any(it[0] == "c" for it in d["items"]) or not fitz.Rect(d["rect"]).intersects(clip):
+            continue
+        pts = _flatten(d["items"])
+        area, gx, gy = _poly_area_centroid(pts)
+        if area >= 1:
+            wedges.append({"color": _col(d["fill"]), "rect": fitz.Rect(d["rect"]), "pts": pts,
+                           "area": area, "gx": gx, "gy": gy})
+    if len(wedges) < 2:
+        return None
+    u = fitz.Rect(wedges[0]["rect"])
+    for w in wedges[1:]:
+        u |= w["rect"]
+    if abs(u.width - u.height) > 0.06 * max(u.width, u.height):
+        return None
+    cx, cy, R = (u.x0 + u.x1) / 2, (u.y0 + u.y1) / 2, (u.width + u.height) / 4
+    for w in wedges:  # every wedge lies inside the circle and reaches its rim
+        dists = [math.hypot(x - cx, y - cy) for x, y in w["pts"]]
+        if max(dists) > 1.03 * R or max(dists) < 0.95 * R:
+            return None
+    tot = sum(w["area"] for w in wedges)
+    if not 0.2 <= tot / (math.pi * R * R) <= 1.03:
+        return None
+
+    leg_ids = ex.get("legend_spans", set())
+    spans = []
+    for s in ex["spans"]:
+        if id(s) in leg_ids:
+            continue
+        m = _NAME_PCT.match(s["text"]) if s["num"] is None else None
+        if m:  # 'Equities 52%' printed as one text object
+            spans.append({**s, "text": m.group(1), "num": None})
+            spans.append({**s, "text": m.group(2) + "%", "num": float(m.group(2))})
+        else:
+            spans.append(s)
+    for s in spans:
+        s["ang"] = math.atan2(s["cy"] - cy, s["cx"] - cx)
+        s["dist"] = math.hypot(s["cx"] - cx, s["cy"] - cy)
+    near = [s for s in spans if s["dist"] <= 1.7 * R]
+    for w in wedges:
+        w["ang"] = math.atan2(w["gy"] - cy, w["gx"] - cx)
+        w["half"] = math.pi * w["area"] / tot
+
+    def in_wedge(s):
+        best = min(wedges, key=lambda w: _ang_diff(s["ang"], w["ang"]) / w["half"])
+        return best if _ang_diff(s["ang"], best["ang"]) <= best["half"] * 1.05 else None
+
+    # title: the largest text outside the pie, kept out of the category names
+    outside = [s for s in spans if s["num"] is None and s["dist"] > 1.05 * R]
+    big = max((s["size"] for s in outside), default=0)
+    small = min((s["size"] for s in spans), default=0)
+    title_ids = {id(s) for s in outside if big - small > 0.6 and s["size"] >= big - 0.3}
+
+    pct = defaultdict(list)
+    names = defaultdict(list)
+    for s in near:
+        w = in_wedge(s)
+        if w is None:
+            continue
+        if s["num"] is not None and not _is_year_like(s["text"]):
+            pct[id(w)].append(s)
+        elif id(s) not in title_ids:
+            names[id(w)].append(s)
+    cats, vals, n_printed, n_est = [], [], 0, 0
+    for i, w in enumerate(wedges):
+        lab = min(pct[id(w)], key=lambda s: _ang_diff(s["ang"], w["ang"]), default=None)
+        if lab is not None:
+            vals.append(lab["num"])
+            n_printed += 1
+        else:
+            vals.append(round(100 * w["area"] / tot, 1))
+            n_est += 1
+        if w["color"] in legend:
+            cats.append(legend[w["color"]])
+        elif names[id(w)]:
+            ref = lab or {"cx": w["gx"], "cy": w["gy"]}
+            cats.append(min(names[id(w)], key=lambda s: math.hypot(s["cx"] - ref["cx"], s["cy"] - ref["cy"]))["text"])
+        else:
+            cats.append(f"slice {i + 1}")
+    title, unit = _title_unit(ex, min([u.y0] + [s["rect"].y0 for s in near if id(s) not in title_ids]))
+    return {"title": title, "unit": unit or "%", "type": "pie", "x": cats,
+            "series": [{"name": "share", "values": vals}],
+            "_provenance": {"method": "vector", "printed": n_printed, "estimated": n_est}}
+
+
+# ---------------------------------------------------------------- waterfalls
+def _parse_waterfall(ex: dict, bars: list[dict]) -> dict | None:
+    """One bar per category; the first and last (and any subtotals) stand on the floor, the others
+    float and chain: each starts where the running total ended. Up steps begin at their bottom edge,
+    down steps at their top edge, so the sign comes from geometry, not colour."""
+    if len(bars) < 3:
+        return None
+    w = median(b["rect"].width for b in bars)
+    # steps too small to draw (< 0.8 pt tall) only count when they are as wide as the other bars
+    bars = bars + [t for t in ex.get("thin_fills", []) if t["n_items"] <= 2 and abs(t["rect"].width - w) <= 0.15 * w]
+    groups = _cluster([(b["rect"].x0 + b["rect"].x1) / 2 for b in bars], tol=max(0.5, 0.15 * w))
+    if len(groups) < 3 or any(len(g) > 1 for g in groups):
+        return None
+    cols = sorted((bars[g[0]] for g in groups), key=lambda b: b["rect"].x0)
+    if any(abs(b["rect"].width - w) > 0.15 * w for b in cols):
+        return None
+    rs = [b["rect"] for b in cols]
+    floor = max(r.y1 for r in rs)
+    on_floor = [abs(r.y1 - floor) <= 1.5 for r in rs]
+    if not (on_floor[0] and on_floor[-1]) or all(on_floor):
+        return None
+    span = floor - min(r.y0 for r in rs)
+    tol = max(1.0, 0.01 * span)
+    level, kinds = rs[0].y0, ["total"]
+    for r, grounded in zip(rs[1:-1], on_floor[1:-1]):
+        if abs(r.y1 - level) <= tol and abs(r.y1 - level) <= abs(r.y0 - level):
+            kinds.append("up")
+            level = r.y0
+        elif abs(r.y0 - level) <= tol:
+            kinds.append("down")
+            level = r.y1
+        elif grounded:
+            kinds.append("total")  # subtotal bar
+            level = r.y0
+        else:
+            return None
+    if abs(rs[-1].y0 - level) > 2 * tol:
+        return None
+    kinds.append("total")
+
+    spans = ex["spans"]
+    leg_ids = ex.get("legend_spans", set())
+    cal = _calibrate(_tick_column(spans, "left", min(r.x0 for r in rs)), "y")
+    mids_bottom = max(r.y1 for r, g in zip(rs, on_floor) if not g)
+    used = set()
+
+    def label_for(r: fitz.Rect):
+        best = None
+        for j, s in enumerate(spans):
+            if s["num"] is None or j in used or _is_year_like(s["text"]) or id(s) in leg_ids:
+                continue
+            if abs(s["cx"] - (r.x0 + r.x1) / 2) > max(4, 0.6 * r.width) or s["rect"].y0 > floor - 1:
+                continue
+            if r.y0 <= s["cy"] <= r.y1:
+                d = 0.0
+            elif 0 <= r.y0 - s["rect"].y1 <= 25:
+                d = r.y0 - s["rect"].y1
+            elif 0 <= s["rect"].y0 - r.y1 <= 25:
+                d = s["rect"].y0 - r.y1
+            else:
+                continue
+            if best is None or d < best[1]:
+                best = (j, d)
+        return best[0] if best else None
+
+    vals, n_printed, n_est = [], 0, 0
+    for r, kind in zip(rs, kinds):
+        j = label_for(r)
+        if j is not None:
+            used.add(j)
+            v = spans[j]["num"]
+            if kind != "total":
+                v = abs(v) if kind == "up" else -abs(v)
+            n_printed += 1
+        elif cal is not None:
+            v = round(cal(r.y0), 4) if kind == "total" else round((cal(r.y0) - cal(r.y1)) * (1 if kind == "up" else -1), 4)
+            n_est += 1
+        else:
+            v = None
+        vals.append(v)
+
+    # category labels: the row of text under the floating bars, one label per column
+    x_lo, x_hi = rs[0].x0 - 30, rs[-1].x1 + 30
+    cand = [s for s in spans if (s["num"] is None or _is_year_like(s["text"])) and id(s) not in leg_ids
+            and s["rect"].y0 >= mids_bottom - 1 and x_lo <= s["cx"] <= x_hi]
+    if not cand:
+        return None
+    cand = _text_row(cand, lambda s: s["rect"].y0)
+    cats = []
+    for r in rs:
+        s = min(cand, key=lambda s: abs(s["cx"] - (r.x0 + r.x1) / 2))
+        if abs(s["cx"] - (r.x0 + r.x1) / 2) > 1.5 * w + 10:
+            return None
+        cats.append(s["text"])
+    if len(set(cats)) < len(cats):
+        return None
+    if sum(v is not None for v in vals) < 2:
+        return None
+    top = min([r.y0 for r in rs] + [spans[j]["rect"].y0 for j in used])
+    title, unit = _title_unit(ex, top)
+    return {"title": title, "unit": unit, "type": "waterfall", "x": cats,
+            "series": [{"name": "value", "values": vals}],
+            "_provenance": {"method": "vector", "printed": n_printed, "estimated": n_est}}
+
+
 # ---------------------------------------------------------------- entry point
 def parse_vector_chart(page: fitz.Page, clip) -> dict | None:
     clip = fitz.Rect(clip)
     ex = extract(page, clip)
     legend, swatch_ids = _legend(ex)
+    pie = _parse_pie(page, clip, ex, legend)
+    if pie is not None:
+        return pie
     bars = [f for i, f in enumerate(ex["fills"]) if i not in swatch_ids and f["n_items"] <= 2]
+    wf = _parse_waterfall(ex, bars)
+    if wf is not None:
+        return wf
     lines = [s for s in ex["strokes"] if len(s["pts"]) >= 3 and s["rect"].width > 0.3 * clip.width]
     result_series, cats, ctype, prov = [], None, None, {}
 
@@ -421,12 +739,13 @@ def parse_vector_chart(page: fitz.Page, clip) -> dict | None:
             bars = []
     else:
         bars = []
+    bar_notes = None
     if bars:
-        # floating bars that are neither stacked nor on a baseline -> waterfall; unsupported
         out = _parse_bars(ex, bars, legend, horizontal)
         if out is None:
             return None
         ctype, cats, bseries, prov = out
+        bar_notes = prov.pop("notes", None)
         result_series += [{"name": n, "values": v} for n, v in bseries]
     if lines:
         out = _parse_lines(ex, lines, legend, bars_present=bool(bars))
@@ -453,5 +772,8 @@ def parse_vector_chart(page: fitz.Page, clip) -> dict | None:
     for s in unnamed:
         if s["name"] == "__single__" or len(unnamed) == 1:
             s["name"] = title or "value"
-    return {"title": title, "unit": unit, "type": ctype, "x": cats, "series": result_series,
-            "_provenance": {"method": "vector", **prov}}
+    out = {"title": title, "unit": unit, "type": ctype, "x": cats, "series": result_series,
+           "_provenance": {"method": "vector", **prov}}
+    if bars and bar_notes:
+        out["_notes"] = bar_notes
+    return out

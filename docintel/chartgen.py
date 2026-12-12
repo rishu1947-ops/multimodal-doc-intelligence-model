@@ -488,11 +488,12 @@ def waterfall(r):
     run = start
     ax.bar(0, start, color=pal[0], width=0.6)
     for i, s in enumerate(steps, 1):
-        ax.bar(i, s, bottom=run if s >= 0 else run + s, color=up if s >= 0 else dn, width=0.6)
+        ax.bar(i, abs(s), bottom=min(run, run + s), color=up if s >= 0 else dn, width=0.6)
         run += s
     ax.bar(k + 1, end, color=pal[0], width=0.6)
     for i, v in enumerate(vals):
-        top = vals[0] if i == 0 else (end if i == k + 1 else start + sum(steps[:i]) + max(steps[i - 1], 0))
+        # top of bar i: the higher of the running totals before and after step i
+        top = vals[0] if i == 0 else (end if i == k + 1 else start + sum(steps[:i - 1]) + max(steps[i - 1], 0))
         ax.annotate(fmt(v, us) if (i in (0, k + 1) or v < 0) else ("+" + fmt(v, us) if r.random() < .5 else fmt(v, us)),
                     (i, top), ha="center", va="bottom", xytext=(0, 2), textcoords="offset points",
                     fontsize=fs(-1.5))

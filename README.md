@@ -14,18 +14,22 @@ docintel/
   ingest.py                  page render, evidence crops, native text (page / region)
   scoring.py                 rule-based scorer: units (mn/bn), exact-at-printed-precision, ±tolerance, abstention
   backends.py                Ollama (GPU-enforced) + OpenAI-compatible backends
-  baseline.py                zero-shot runner: full_page | crop | page_text | crop_text
+  baseline.py                zero-shot runner: full_page | crop | page_text | crop_text | tools | tools_noimg
+  qa_tools.py                tools condition: charts -> data tables, tables -> year-labelled rows with
+                             signed values, model writes arithmetic as CALC: <expr> and Python computes it
   derender.py                chart->JSON table: schema, prompt, parser, cell-level P/R/F1 scorer
   chartgen.py                synthetic financial chart factory (8 chart types, exact gold tables;
                              --format pdf renders via a vector PDF, giving a text layer like real filings)
   chart_vector.py            deterministic derendering of vector PDF charts (bars/stacked/grouped/hbar/
-                             lines/combo): fill colours + legend swatches + text layer + axis calibration
+                             lines/combo/pie/donut/waterfall): fill colours + legend swatches + text layer
+                             + axis calibration
   chart_pipeline.py          region -> table: vector parse, else VLM grounded with the exact PDF text, else plain VLM
   eval_charts.py             compares plain / grounded / vector / hybrid strategies
   train_derender.py          Qwen3-VL LoRA SFT + eval (transformers + peft; runs on Colab)
 data/goldman_2025/
   build_golden.py            source of truth for the golden set (derivations shown in code)
-  golden.jsonl               generated; 32 seed items, verified=false until reviewed
+  golden.jsonl               generated; 65 items, verified=false until reviewed
+  check_golden.py            checks golden answers against the PDF
 data/charts_real/            real-chart derender eval set (4 GS charts, never trained on; with pdf/page/bbox)
 data/synth_charts_pdf/       150 synthetic val charts as PDFs (text layer + drawings)
 train/derender_colab.ipynb   Colab notebook: generate -> zero-shot eval -> LoRA -> eval (generated)
@@ -38,9 +42,20 @@ results/<run>/               predictions.jsonl (audit records), summary.md/json
 ```
 python data/goldman_2025/build_golden.py
 python -m pytest -q tests
-python -m docintel.baseline --model qwen3-vl:2b-instruct            # all 4 conditions
+python -m docintel.baseline --model qwen3-vl:2b-instruct            # default: full_page crop page_text crop_text tools
 python -m docintel.baseline --ids gs25-c-fin-ficc-2023 --conditions crop_text
 ```
+
+QA accuracy on the 65 golden questions, `qwen3-vl:2b-instruct` (`results/qa/`):
+
+| condition | all | chart | table |
+|---|---|---|---|
+| full_page | 52% | 46% | 57% |
+| crop | 77% | 68% | 86% |
+| tools | **78%** | **77%** | **92%** |
+| tools_noimg | 68% | 68% | 78% |
+
+Questions that need two pieces of evidence (0/4 under tools) and raster charts are the main remaining gaps.
 
 **GPU only.** The Ollama backend aborts if the model isn't 100% in VRAM. On the 4 GB RTX 3050,
 `qwen3-vl:2b-instruct` fits with `num_gpu=99` (~2-7 s per query; needs Ollama >= 0.40; the plain `qwen3-vl:2b` tag is a thinking model that runs out of tokens before answering); `qwen2.5vl:3b` does not (its 6.7 GiB vision graph forces CPU, ~150 s per query).
@@ -61,4 +76,7 @@ Series are matched by name, so legend confusion counts as wrong.
 python -m docintel.chartgen --out data/synth_charts_pdf --n 0 --n-val 150 --format pdf
 python -m docintel.eval_charts --data data/synth_charts_pdf/val.jsonl data/charts_real/real.jsonl
 ```
-Pies, waterfalls and raster (image) charts are not handled by the vector parser; they fall back to the VLM.
+Raster (image) charts, and charts the parser can't read with confidence, fall back to the VLM.
+Current results (`results/derender/strategies/summary.md`): vector → VLM hybrid 99.3% cell F1 on
+synthetic, 82.9% on the 4 real charts. Giving the 2B VLM the PDF text made it worse; see
+`docs/chart-derendering-issue-and-fix.md` §4.3.

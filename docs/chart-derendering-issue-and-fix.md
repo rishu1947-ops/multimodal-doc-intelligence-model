@@ -16,14 +16,18 @@ The fix was not more training. Most charts in digital filings are **vector graph
 lines and printed numbers are stored in the PDF itself. We built a deterministic parser
 (`docintel/chart_vector.py`) that reads them directly from the PDF.
 
-| | Real GS vector charts (3) | Synthetic charts it supports (125) |
+| | Real GS vector charts (3) | Synthetic PDF charts, all 8 types (150) |
 |---|---|---|
 | Zero-shot VLM | 88.9% cell F1, 2/3 fully correct | — |
 | Fine-tuned VLM | 87.0% cell F1, 2/3 fully correct | — |
-| **Vector parser (no model)** | **100% cell F1, 3/3 fully correct** | **98–100% cell F1 on bars, ~96% fully correct on lines** |
+| **Vector parser (no model)** | **100% cell F1, 3/3 fully correct** | **98.8% cell F1, 96% fully correct** |
 
 The vector parser needs no GPU, runs in milliseconds and is exact when it applies. The VLM is still
-used for the cases it can't handle: pies, waterfalls and charts embedded as images.
+used for the cases it can't handle, mainly charts embedded as images.
+
+*Update 12 December 2026:* the parser now also handles pies, donuts and waterfalls (section 3.5), and
+the plain vs grounded vs hybrid comparison is in section 4.3. Giving the small VLM the PDF text
+**did not help**; the best pipeline is vector parse first, plain VLM as fallback.
 
 ---
 
@@ -100,6 +104,8 @@ Use the cheapest exact method that works, in this order (`docintel/chart_pipelin
 1. **Vector parse** (`chart_vector.py`): deterministic and exact, no model.
 2. **Grounded VLM:** the model sees the image *plus* the exact text printed in the chart, with
    positions. Its job shrinks from reading digits to assigning given numbers to series and categories.
+   *Measured in section 4.3: with the 2B model this is worse than the plain prompt, so it should not be
+   the default fallback.*
 3. **Plain VLM:** image only, for raster charts that have no text layer.
 
 ### 3.2 How the vector parser works
@@ -114,8 +120,10 @@ Use the cheapest exact method that works, in this order (`docintel/chart_pipelin
 | Lines | Stroked polylines with ≥ 3 points spanning ≥ 30% of the chart width | For each category, take the nearest vertex. Use a printed label just above it if there is one, otherwise the calibrated axis |
 | Combo charts | Bars + lines | Lines use the right-hand axis ticks |
 | Title / unit | Largest text above the plot, plus a `($bn)`-style unit | |
+| Pies / donuts | Filled paths with curves that together tile a disk or ring | Share = wedge area / total area. The wedge centroid lies on its bisector; the printed % and the name on that bisector belong to it (or the name comes from the legend colour). No printed % → measured share |
+| Waterfalls | One bar per category; first, last (and subtotals) on the floor, the rest floating | Follow the running total: an up step starts at its bottom edge, a down step at its top edge, so the sign comes from geometry, not colour. If any bar fails to connect to the previous one → `None`. Totals use their label or `cal(top)`; steps use their label or `cal(top) − cal(bottom)`. Steps too small to draw a visible bar (< 0.8 pt tall) are kept when they are as wide as the other bars |
 
-It returns `None` for anything it doesn't recognise (pies, waterfalls, images), so the pipeline falls
+It returns `None` for anything it doesn't recognise (e.g. images, overlapping labels), so the pipeline falls
 back to the VLM instead of guessing.
 
 ### 3.3 Bugs found and fixed while building it
@@ -133,6 +141,7 @@ then checked on the real charts.
 | 6 | Rotated labels split ("North" / "America") or packed labels merged (`1.0x1.0x1.0x`) | Same as 5 | Same as 5 |
 | 7 | Grouped bars: legend entries ("Asset management", …) treated as categories | Legends placed under the plot sit in the category band | Exclude text identified as legend labels from category candidates |
 | 8 | Grouped bars with year series ("2015", "2016") lost their series names | Legend detection rejected numeric-looking text | Allow year-like text as legend labels |
+| 9 | Waterfall rejected: first bar got the wrong category | Label rows were grouped by `round(y / 3)`; labels at y0 = 172.49 and 172.50 fell in different buckets | Group rows by distance to an anchor label (±2.5 pt). Also applied to line-chart categories (line charts 83% → 87% fully correct on the 300-chart dev set) |
 
 **Progress on the 150 synthetic PDF charts** (all types, pies and waterfalls counted as failures):
 
@@ -152,6 +161,36 @@ fonts, so the text is extractable) and rasterizes it with PyMuPDF. That is the s
 real crops. The random stream is unchanged, so `--format png` still reproduces the original training set.
 The PDF version is what lets the vector parser and the grounded prompt be tested with exact gold tables.
 
+### 3.5 Pies, waterfalls, and two bugs in the synthetic data (12 December 2026)
+
+Built on a separate 300-chart dev set (seed 42), then checked on the 150 val charts, so the val set
+was not used for tuning.
+
+| Type | Dev set (300) | Val set (150) |
+|---|---|---|
+| Pie / donut | 0% → **100%** fully correct (19/19) | 0% → **100%** (16/16) |
+| Waterfall | 0% → **97%** (30/31) | 0% → **89%** (8/9) |
+
+Every remaining waterfall miss is a chart whose category labels **overlap in the image**
+(e.g. "FY25Automotive"), so one text object covers two bars. The parser refuses these on purpose.
+Scores for all other types are unchanged chart by chart.
+
+Two problems were found along the way that affected earlier numbers:
+
+1. **The synthetic waterfall generator drew wrong charts.** (a) Negative steps used
+   `ax.bar(i, s, bottom=run + s)`: a negative height from an already lowered bottom, so each down bar sat
+   one step too low. (b) Data labels were anchored at `start + sum(steps[:i]) + …`, counting the step
+   twice, so they sat too high and matplotlib dropped those outside the plot. The gold tables were
+   right; the pictures were not. This affected every synthetic waterfall, **including about 1/8 of the
+   4,000 charts used for the LoRA run in section 2**. Both are fixed; the random stream is unchanged, so
+   regenerated charts keep the same gold tables.
+2. **The VLM's pie and hbar scores were 0 because of the output layout, not reading.** The 2B model
+   often writes a single-series chart as one series per category with one scalar each
+   (`{"name": "Equities", "values": 52}`). The scorer matches series by name and expects lists. That
+   layout has only one reading, so `parse_table` now folds it back into one series when every series is a
+   scalar and the names are the x labels. Plain VLM, synthetic: pies 0% → 96% cell F1, hbar 0% → 96.5%.
+   *The section 2 numbers were scored before this fix and are probably understated for zero-shot.*
+
 ---
 
 ## 4. Results
@@ -166,11 +205,13 @@ The PDF version is what lets the vector parser and the grounded prompt be tested
 | hbar | 10 | 100% | 100% | 100% |
 | line | 25 | 96% | 98.4% | 96% |
 | combo (bar + line, dual axis) | 16 | 100% | 98.0% | 81% |
-| pie | 16 | 0% (unsupported → VLM) | — | — |
-| waterfall | 9 | 0% (unsupported → VLM) | — | — |
-| **All** | **150** | **83%** | **94.0%** | **80%** |
-| Charts with printed labels | 99 | 75% | 90.9% | 74% |
+| pie / donut | 16 | 100% | 100% | 100% |
+| waterfall | 9 | 89% | 93.2% | 89% |
+| **All** | **150** | **99%** | **98.8%** | **96%** |
+| Charts with printed labels | 99 | 99% | 99.1% | 98% |
 | Charts needing axis estimates | 51 | 98% | 98.3% | 92% |
+
+Before pies and waterfalls were added: 83% parsed, 94.0% cell F1, 80% fully correct.
 
 For comparison, the fine-tuned VLM on the same kind of charts: 87.0% cell F1, 74% fully correct.
 
@@ -185,8 +226,31 @@ For comparison, the fine-tuned VLM on the same kind of charts: 87.0% cell F1, 74
 
 ### 4.3 Plain vs grounded vs hybrid VLM
 
-*Pending: the comparison (`python -m docintel.eval_charts`) is running locally with
-`qwen3-vl:2b-instruct` on Ollama. This section will be filled in when it finishes.*
+`python -m docintel.eval_charts`, `qwen3-vl:2b-instruct` (zero-shot, Ollama Q4 on the local RTX 3050),
+corrected val set and parser. Full tables: `results/derender/strategies/summary.md`.
+Cells: cell F1 / share of charts fully correct.
+
+| Strategy | Synthetic (150) | Real GS (4) |
+|---|---|---|
+| plain VLM (image only) | 82.8% / 65% | 69.1% / 0% |
+| grounded VLM (image + PDF text) | 79.0% / 61% | 61.7% / 0% |
+| vector parser only | 98.8% / 96% | 71.9% / 75% |
+| **hybrid (vector → VLM)** | **99.3% / 97%** | **82.9% / 75%** |
+
+On the synthetic set the hybrid sends only 2 of 150 charts to the VLM; on the real set, 1 of 4
+(the raster stock chart).
+
+**Grounding made the 2B model worse.** It was worse on both sets, and on synthetic charts it turned
+15 fully correct charts wrong while fixing 9. The failures show why: the model still has the right
+numbers but puts them in the **wrong cells**. On the real Financing chart it filled the FICC series
+with the printed stack totals (7.20, 7.89, 9.28, 11.45); on a pie it swapped two slices; on line charts
+it shuffled and duplicated points. The text list adds totals and tick labels as extra numbers, and a
+2B model can't tell which goes where. Reading digits was never the bottleneck (section 2.3);
+assignment is. So the hybrid should fall back to the **plain** prompt with this model. Grounding
+may still help a larger model; that is untested.
+
+Note: the Ollama Q4 model's real-chart scores differ from the fp16 Colab run in section 2
+(e.g. 0/4 vs 2/4 fully correct), so the two tables should not be compared directly.
 
 ---
 
@@ -195,8 +259,10 @@ For comparison, the fine-tuned VLM on the same kind of charts: 87.0% cell F1, 74
 | Gap | Why | Planned fix |
 |---|---|---|
 | **Raster charts** (stock performance p261, daily VaR p139) | They are embedded images, so there is no text layer and no drawings | VLM or OCR reads the tick labels and legend, then series are traced by colour mask with pixel → value calibration (report §3.2 step 5) |
-| Pies and waterfalls | Not implemented in the vector parser | Pie: wedge angles + printed % labels. Waterfall: floating bars + signed labels |
 | Dual-axis estimates (81% fully correct) | Small errors when picking which axis a line belongs to | Use the legend "(LHS)/(RHS)" hints and the line colour vs tick colour |
+| Hybrid falls back to the grounded prompt | Grounding hurts the 2B model (section 4.3) | Fall back to the plain prompt; retest grounding with a larger model |
+| LoRA trained on broken waterfalls | Generator bug, section 3.5 | Regenerate the training set and retrain if the fine-tuned path is kept |
+| Overlapping category labels | One text object covers two bars, so the parser refuses | Split merged labels by matching them against the bar positions |
 | **Only 4 real test charts** | This report has only ~5 data charts; the other large images are photos | Add charts from other filings (with permission to download) → target 50–80 real charts |
 | Real charts drawn in unusual ways | Other publishers may draw bars as paths, or labels letter by letter | Test on the larger real set; the parser returns `None` instead of guessing, so the VLM covers these |
 

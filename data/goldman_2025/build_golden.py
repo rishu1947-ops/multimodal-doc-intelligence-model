@@ -26,8 +26,19 @@ HILO_VAR_TBL = {"page": 139, "bbox": [34, 528, 290, 700], "kind": "table"}
 FICC_TXT_25 = {"page": 100, "bbox": [34, 450, 290, 556], "kind": "text"}
 EQ_TXT_25 = {"page": 100, "bbox": [307, 55, 563, 125], "kind": "text"}
 EQ_TXT_24 = {"page": 101, "bbox": [34, 55, 290, 101], "kind": "text"}
+# batch 2 (12 Dec 2026): financial statements and MD&A tables (10-K section)
+INC_STMT = {"page": 160, "bbox": [34, 55, 562, 470], "kind": "table"}       # Consolidated Statements of Earnings
+OVERVIEW = {"page": 91, "bbox": [34, 270, 290, 405], "kind": "table"}       # Financial Overview
+NETREV_LINE = {"page": 91, "bbox": [307, 330, 562, 452], "kind": "table"}   # net revenues by line item
+SEGMENT = {"page": 96, "bbox": [300, 90, 562, 528], "kind": "table"}        # segment operating results
 
 # ---- printed values used for derived answers --------------------------------
+# income statement / segments ($ in millions), 2025, 2024, 2023
+inc = {"netrev": (58283, 53512, 46254), "opex": (37544, 33767, 34487), "nii": (13559, 8056, 6351),
+       "pretax": (21852, 18397, 10739), "tax": (4676, 4121, 2223), "comp": (18906, 16706, 15499),
+       "mm": (17993, 18390, 18238), "ib": (9348, 7738, 6218), "im": (11749, 10596, 9532)}
+gbm_rev = (41453, 35067, 29994)
+awm_rev, awm_pretax = (16679, 16316, 14202), (4127, 4865, 1763)
 fin = {2021: (2.01, 4.02), 2022: (2.87, 4.33), 2023: (2.83, 5.06), 2024: (3.78, 5.50), 2025: (4.25, 7.20)}  # (FICC, Equities)
 awm = {2021: (1.66, 7.74), 2022: (2.46, 8.77), 2023: (2.58, 9.48), 2024: (2.88, 10.42), 2025: (3.35, 11.54)}  # (PB&L, Mgmt fees)
 gs_idx = {2020: 100.00, 2021: 147.59, 2022: 135.99, 2023: 157.63, 2024: 239.64, 2025: 375.30}
@@ -142,6 +153,85 @@ items = [
       "CANNOT_DETERMINE", "", "chart", "unanswerable", FIRMWIDE_REV, answer_type="unanswerable"),
     q("gs25-u-fin-2020", "In the 'Financing Net Revenues in FICC and Equities' chart, what were FICC financing net revenues in 2020?",
       "CANNOT_DETERMINE", "", "chart", "unanswerable", FINANCING, answer_type="unanswerable"),
+
+    # ==== batch 2: financial statement tables ====================================
+    # ---- p160 Consolidated Statements of Earnings ------------------------------
+    q("gs25-t-is-ib-2025", "Per the consolidated statements of earnings, what were investment banking revenues in 2025, in $ millions?",
+      9348, "usd_mn", "table", "table", INC_STMT),
+    q("gs25-t-is-mm-2024", "Per the consolidated statements of earnings, what were market making revenues in 2024, in $ millions?",
+      18390, "usd_mn", "table", "table", INC_STMT),
+    q("gs25-t-is-nii-2023", "Per the consolidated statements of earnings, what was net interest income in 2023, in $ millions?",
+      6351, "usd_mn", "table", "table", INC_STMT),
+    q("gs25-t-is-pcl-2025", "Per the consolidated statements of earnings, what was the provision for credit losses in 2025, in $ millions?",
+      -1113, "usd_mn", "table", "table", INC_STMT, notes="Printed as (1,113): a release, i.e. negative."),
+    q("gs25-t-is-comp-2025", "Per the consolidated statements of earnings, what were compensation and benefits expenses in 2025, in $ millions?",
+      18906, "usd_mn", "table", "table", INC_STMT),
+    q("gs25-t-is-opex-2024", "Per the consolidated statements of earnings, what were total operating expenses in 2024, in $ millions?",
+      33767, "usd_mn", "table", "table", INC_STMT),
+    q("gs25-t-is-eps-2025", "Per the consolidated statements of earnings, what was diluted earnings per common share in 2025?",
+      51.32, "usd", "table", "table", INC_STMT),
+    q("gs25-t-is-pref-2023", "Per the consolidated statements of earnings, what were preferred stock dividends in 2023, in $ millions?",
+      609, "usd_mn", "table", "table", INC_STMT),
+    q("gs25-t-is-shares-2024", "Per the consolidated statements of earnings, what was the average number of diluted common shares in 2024, in millions?",
+      333.6, "count", "table", "table", INC_STMT),
+    q("gs25-t-is-effratio-2025", "Using the consolidated statements of earnings, what was the efficiency ratio (total operating expenses divided by total net revenues) in 2025, as a percentage?",
+      round(inc["opex"][0] / inc["netrev"][0] * 100, 2), "pct", "table", "derived", INC_STMT, REL1),
+    q("gs25-t-is-nii-growth", "Using the consolidated statements of earnings, by what percentage did net interest income grow from 2024 to 2025?",
+      pct(inc["nii"][0], inc["nii"][1]), "pct", "table", "derived", INC_STMT, REL1),
+    q("gs25-t-is-taxrate-2025", "Using the consolidated statements of earnings, what was the effective tax rate (provision for taxes divided by pre-tax earnings) in 2025, as a percentage?",
+      round(inc["tax"][0] / inc["pretax"][0] * 100, 2), "pct", "table", "derived", INC_STMT, REL1),
+    q("gs25-t-is-compratio-2024", "Using the consolidated statements of earnings, what were compensation and benefits expenses as a percentage of total net revenues in 2024?",
+      round(inc["comp"][1] / inc["netrev"][1] * 100, 2), "pct", "table", "derived", INC_STMT, REL1),
+    q("gs25-t-is-mm-change", "Using the consolidated statements of earnings, by how much did market making revenues change from 2023 to 2025, in $ millions?",
+      inc["mm"][0] - inc["mm"][2], "usd_mn", "table", "derived", INC_STMT),
+    q("gs25-t-is-ib-share-2025", "Using the consolidated statements of earnings, what share of total net revenues came from investment banking in 2025, as a percentage?",
+      round(inc["ib"][0] / inc["netrev"][0] * 100, 2), "pct", "table", "derived", INC_STMT, REL1),
+    q("gs25-t-is-ib-im-2025", "Using the consolidated statements of earnings, what were investment banking and investment management revenues combined in 2025, in $ millions?",
+      inc["ib"][0] + inc["im"][0], "usd_mn", "table", "derived", INC_STMT),
+
+    # ---- p91 Financial Overview and net revenues by line item -------------------
+    q("gs25-t-ov-roe-2025", "Per the financial overview table, what was ROE in 2025?",
+      15.0, "pct", "table", "table", OVERVIEW),
+    q("gs25-t-ov-rote-2024", "Per the financial overview table, what was ROTE in 2024?",
+      13.5, "pct", "table", "table", OVERVIEW),
+    q("gs25-t-ov-payout-2023", "Per the financial overview table, what was the dividend payout ratio in 2023?",
+      45.9, "pct", "table", "table", OVERVIEW),
+    q("gs25-t-ov-roe-change", "Using the financial overview table, by how many percentage points did ROE change from 2023 to 2025?",
+      round(15.0 - 7.5, 1), "pct", "table", "derived", OVERVIEW),
+    q("gs25-t-nr-opt-2025", "Per the table of net revenues by line item, what were other principal transactions revenues in 2025, in $ millions?",
+      1592, "usd_mn", "table", "table", NETREV_LINE),
+
+    # ---- p96 segment operating results -----------------------------------------
+    q("gs25-t-seg-gbm-rev-2025", "Per the segment operating results table, what were Global Banking & Markets net revenues in 2025, in $ millions?",
+      gbm_rev[0], "usd_mn", "table", "table", SEGMENT),
+    q("gs25-t-seg-awm-pretax-2024", "Per the segment operating results table, what were Asset & Wealth Management pre-tax earnings in 2024, in $ millions?",
+      awm_pretax[1], "usd_mn", "table", "table", SEGMENT),
+    q("gs25-t-seg-ps-pcl-2025", "Per the segment operating results table, what was the Platform Solutions provision for credit losses in 2025, in $ millions?",
+      -1380, "usd_mn", "table", "table", SEGMENT, notes="Printed as (1,380)."),
+    q("gs25-t-seg-gbm-roe-2023", "Per the segment operating results table, what was the Global Banking & Markets return on average common equity in 2023?",
+      11.3, "pct", "table", "table", SEGMENT),
+    q("gs25-t-seg-ps-roe-2024", "Per the segment operating results table, what was the Platform Solutions return on average common equity in 2024?",
+      -17.4, "pct", "table", "table", SEGMENT, notes="Printed as (17.4) %."),
+    q("gs25-t-seg-gbm-share-2025", "Using the segment operating results table, what percentage of total firm net revenues came from Global Banking & Markets in 2025?",
+      round(gbm_rev[0] / inc["netrev"][0] * 100, 2), "pct", "table", "derived", SEGMENT, REL1),
+    q("gs25-t-seg-awm-margin-2025", "Using the segment operating results table, what was the Asset & Wealth Management pre-tax margin (pre-tax earnings divided by net revenues) in 2025, as a percentage?",
+      round(awm_pretax[0] / awm_rev[0] * 100, 2), "pct", "table", "derived", SEGMENT, REL1),
+    q("gs25-t-seg-gbm-growth", "Using the segment operating results table, by what percentage did Global Banking & Markets net revenues grow from 2024 to 2025?",
+      pct(gbm_rev[0], gbm_rev[1]), "pct", "table", "derived", SEGMENT, REL1),
+
+    # ---- cross-modal: chart ($bn) + segment table ($mn) ---------------------------
+    q("gs25-m-fin-of-gbm-2025", "Using total financing net revenues for 2025 from the financing chart and Global Banking & Markets net revenues for 2025 from the segment table, what percentage of Global Banking & Markets net revenues came from FICC and Equities financing?",
+      round(11.45 / (gbm_rev[0] / 1000) * 100, 2), "pct", "cross", "derived", [FINANCING, SEGMENT], REL1,
+      notes="Chart is in $bn, table in $mn: 11.45 / 41.453."),
+    q("gs25-m-durable-of-awm-2025", "Using total durable revenues for 2025 from the 'More Durable Revenues Across AWM' chart and Asset & Wealth Management net revenues for 2025 from the segment table, what percentage of AWM net revenues were durable revenues?",
+      round(sum(awm[2025]) / (awm_rev[0] / 1000) * 100, 2), "pct", "cross", "derived", [AWM_DURABLE, SEGMENT], REL1,
+      notes="14.89 / 16.679."),
+
+    # ---- unanswerable -------------------------------------------------------------
+    q("gs25-u-is-eps-2022", "Per the consolidated statements of earnings, what was diluted earnings per common share in 2022?",
+      "CANNOT_DETERMINE", "", "table", "unanswerable", INC_STMT, answer_type="unanswerable"),
+    q("gs25-u-seg-awm-2022", "Per the segment operating results table, what were Asset & Wealth Management net revenues in 2022?",
+      "CANNOT_DETERMINE", "", "table", "unanswerable", SEGMENT, answer_type="unanswerable"),
 ]
 
 assert len({i["id"] for i in items}) == len(items), "duplicate ids"
@@ -150,6 +240,9 @@ for y, tot in {2021: 6.03, 2022: 7.20, 2023: 7.89, 2024: 9.28, 2025: 11.45}.item
     assert abs(sum(fin[y]) - tot) < 0.006, y
 for y, tot in {2021: 9.40, 2022: 11.23, 2023: 12.06, 2024: 13.30, 2025: 14.89}.items():
     assert abs(sum(awm[y]) - tot) < 0.006, y
+# income statement identities (printed totals), all three years
+for i in range(3):
+    assert inc["netrev"][i] - inc["opex"][i] - (-1113, 1348, 1028)[i] == inc["pretax"][i], i
 
 with open(OUT, "w", encoding="utf-8") as f:
     for it in items:

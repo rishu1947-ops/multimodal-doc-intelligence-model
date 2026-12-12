@@ -43,7 +43,25 @@ def parse_table(text: str) -> dict | None:
         return None
     if not isinstance(obj, dict) or not isinstance(obj.get("series"), list):
         return None
-    return obj
+    return _untranspose(obj)
+
+
+def _untranspose(obj: dict) -> dict:
+    """Small VLMs often write a single-series chart as one series per category, each holding one
+    scalar ({"name": "Equities", "values": 52}). That layout has only one reading, so fold it back
+    into one series over x. Applied only when every series is a scalar and the names are the
+    x labels (or x is missing)."""
+    ser = obj["series"]
+    if len(ser) < 2 or not all(isinstance(s, dict) and "name" in s for s in ser):
+        return obj
+    if any(isinstance(s.get("values"), (list, dict)) for s in ser):
+        return obj
+    x = obj.get("x") if isinstance(obj.get("x"), list) else []
+    names = [str(s["name"]) for s in ser]
+    if x and {_norm(n) for n in names} != {_norm(v) for v in x}:
+        return obj
+    return {**obj, "x": names, "series": [{"name": obj.get("title") or "value",
+                                           "values": [s.get("values") for s in ser]}]}
 
 
 def _vals(s) -> list:

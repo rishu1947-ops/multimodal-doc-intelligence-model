@@ -1,0 +1,122 @@
+{
+  "by_condition": {
+    "tools": {
+      "ALL": {
+        "correct": 51,
+        "n": 65,
+        "acc": 0.785
+      },
+      "modality=chart": {
+        "correct": 17,
+        "n": 22,
+        "acc": 0.773
+      },
+      "modality=cross": {
+        "correct": 0,
+        "n": 4,
+        "acc": 0.0
+      },
+      "modality=table": {
+        "correct": 34,
+        "n": 37,
+        "acc": 0.919
+      },
+      "modality=text": {
+        "correct": 0,
+        "n": 2,
+        "acc": 0.0
+      },
+      "source=derived": {
+        "correct": 13,
+        "n": 20,
+        "acc": 0.65
+      },
+      "source=estimate": {
+        "correct": 1,
+        "n": 5,
+        "acc": 0.2
+      },
+      "source=printed_label": {
+        "correct": 11,
+        "n": 12,
+        "acc": 0.917
+      },
+      "source=table": {
+        "correct": 22,
+        "n": 22,
+        "acc": 1.0
+      },
+      "source=text": {
+        "correct": 0,
+        "n": 2,
+        "acc": 0.0
+      },
+      "source=unanswerable": {
+        "correct": 4,
+        "n": 4,
+        "acc": 1.0
+      }
+    },
+    "tools_noimg": {
+      "ALL": {
+        "correct": 44,
+        "n": 65,
+        "acc": 0.677
+      },
+      "modality=chart": {
+        "correct": 15,
+        "n": 22,
+        "acc": 0.682
+      },
+      "modality=cross": {
+        "correct": 0,
+        "n": 4,
+        "acc": 0.0
+      },
+      "modality=table": {
+        "correct": 29,
+        "n": 37,
+        "acc": 0.784
+      },
+      "modality=text": {
+        "correct": 0,
+        "n": 2,
+        "acc": 0.0
+      },
+      "source=derived": {
+        "correct": 14,
+        "n": 20,
+        "acc": 0.7
+      },
+      "source=estimate": {
+        "correct": 0,
+        "n": 5,
+        "acc": 0.0
+      },
+      "source=printed_label": {
+        "correct": 11,
+        "n": 12,
+        "acc": 0.917
+      },
+      "source=table": {
+        "correct": 15,
+        "n": 22,
+        "acc": 0.682
+      },
+      "source=text": {
+        "correct": 0,
+        "n": 2,
+        "acc": 0.0
+      },
+      "source=unanswerable": {
+        "correct": 4,
+        "n": 4,
+        "acc": 1.0
+      }
+    }
+  },
+  "mean_latency_s": {
+    "tools": 3.67,
+    "tools_noimg": 3.06
+  }
+}
