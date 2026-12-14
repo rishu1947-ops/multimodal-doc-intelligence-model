@@ -1,7 +1,8 @@
 """Structured evidence + calculator for question answering (report sections 3.2 and 3.4).
 
 Instead of asking the VLM to read pixels and do arithmetic in its head:
-  - charts become data tables (vector parse, else the plain VLM derenderer, chart_pipeline)
+  - charts become data tables (vector parse, raster line measurement, else the plain VLM
+    derenderer; chart_pipeline)
   - tables become rows of cells rebuilt from the PDF's own words
   - text regions are given as the exact PDF text
   - the model writes any arithmetic as `CALC: <expression>`; Python evaluates it
@@ -12,6 +13,7 @@ final answer line that scoring.score reads.
 from __future__ import annotations
 
 import ast
+import copy
 import math
 import operator
 import re
@@ -116,13 +118,18 @@ def _words(s: str) -> set[str]:
     return {w[:5] for w in re.findall(r"[a-z]+", s.lower()) if w not in _STOP and len(w) > 2}
 
 
-def structure_table(rows: list[list[str]], question: str | None = None, max_rows: int = 20) -> str:
+def structure_table(rows: list[list[str]], question: str | None = None, max_rows: int = 20,
+                    focus: bool = False) -> str:
     """Rows -> text where every value names its column and every row its section:
     'Platform Solutions / Provision for credit losses | 2025: -1,380 | 2024: 1,544 | 2023: 1,137'.
     A 2B model reading '| (1,380) | 1,544 |' tends to pick the wrong column and drop the sign.
 
     Long tables (> max_rows data rows) are cut to the rows whose label shares a word with the
-    question, so the model doesn't copy the whole table back; if nothing matches, all rows are kept."""
+    question, so the model doesn't copy the whole table back; if nothing matches, all rows are kept.
+
+    focus=True is for looking up one quantity ('Global Banking & Markets net revenues'): only the
+    rows sharing the most words with it (or one fewer) are kept, whatever the table's length, so
+    'Total / Net revenues' is not offered next to the segment row."""
     header: list[str] | None = None
     section = ""
     data: list[tuple[str, list[str]]] = []
@@ -150,10 +157,12 @@ def structure_table(rows: list[list[str]], question: str | None = None, max_rows
         return rows_to_text([[normalize_negative(c) for c in r] for r in rows])
 
     note = ""
-    if question and len(data) > max_rows:
+    if question and (focus or len(data) > max_rows):
         q = _words(question)
-        keep = [d for d in data if _words(d[0]) & q]
-        if keep:
+        overlap = [len(_words(d[0]) & q) for d in data]
+        floor = max(1, max(overlap) - 1) if focus else 1
+        keep = [d for d, n in zip(data, overlap) if n >= floor]
+        if keep and len(keep) < len(data):
             note = f"\n({len(data) - len(keep)} other rows of this table omitted as not relevant)"
             data = keep
     lines = []
@@ -192,51 +201,174 @@ def table_to_text(t: dict) -> str:
 
 
 @lru_cache(maxsize=64)
-def _chart_table(pdf: str, page: int, bbox: tuple, vlm_key: int) -> tuple[str, str]:
-    res = derender(pdf, page, list(bbox), _VLM.get(vlm_key), None, ("vector", "plain"))
-    if res["table"] is None:
-        return "", res["method"] or "none"
-    return table_to_text(res["table"]), res["method"]
+def _chart_result(pdf: str, page: int, bbox: tuple, vlm_key: int) -> tuple[dict | None, str]:
+    res = derender(pdf, page, list(bbox), _VLM.get(vlm_key), None, ("vector", "raster", "plain"))
+    return res["table"], res["method"] or "none"
 
 
 _VLM: dict[int, object] = {}
 
 
-def chart_table(pdf: str | Path, page: int, bbox: list[float], vlm=None) -> tuple[str, str]:
-    """(table text, method). method: vector (exact, from the PDF) or plain (VLM estimate)."""
+def chart_data(pdf: str | Path, page: int, bbox: list[float], vlm=None) -> tuple[dict | None, str]:
+    """(derendered table, method). method: vector (exact, from the PDF) or plain (VLM estimate).
+    The table is a deep copy, so callers may rescale it."""
     _VLM[id(vlm)] = vlm
-    return _chart_table(str(pdf), page, tuple(bbox), id(vlm))
+    t, m = _chart_result(str(pdf), page, tuple(bbox), id(vlm))
+    return copy.deepcopy(t), m
 
 
-def build_context(item: dict, pdf: str | Path, vlm=None) -> tuple[str, list[str]]:
-    """Evidence text for every region of an item, plus the method used per region."""
+def chart_table(pdf: str | Path, page: int, bbox: list[float], vlm=None) -> tuple[str, str]:
+    """(table text, method)."""
+    t, m = chart_data(pdf, page, bbox, vlm)
+    return (table_to_text(t) if t else ""), m
+
+
+# ---------------------------------------------------------------- units
+def money_unit(s: str | None) -> str | None:
+    """'$bn', '($ in billions)', 'in millions, except per share amounts' -> 'bn' / 'mn' / None."""
+    s = (s or "").lower()
+    if re.search(r"\bbn\b|billion", s):
+        return "bn"
+    if re.search(r"\bmn\b|\bmm\b|million", s):
+        return "mn"
+    return None
+
+
+def table_unit(rows: list[list[str]]) -> str | None:
+    for r in rows[:6]:                       # the unit sits in the header ('$ in millions')
+        for c in r:
+            if re.search(r"in (millions|billions)", c, re.I):
+                return money_unit(c)
+    return None
+
+
+def scale_chart(t: dict, factor: float, unit_label: str) -> dict:
+    """Multiply every number of a derendered chart (series, printed totals) by factor.
+    Text cells such as '27%' and series named as percentages are left alone."""
+    def sc(vals):
+        if not isinstance(vals, list):
+            return vals
+        out = []
+        for v in vals:
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                x = round(v * factor, 6)
+                v = f"{x:,.0f}" if x == int(x) else f"{x:,}"
+            out.append(v)
+        return out
+    for s in t.get("series") or []:
+        if isinstance(s, dict) and "%" not in str(s.get("name", "")):
+            s["values"] = sc(s.get("values"))
+    notes = t.get("_notes") or {}
+    if notes.get("totals"):
+        notes["totals"] = sc(notes["totals"])
+    t["unit"] = unit_label
+    return t
+
+
+# ---------------------------------------------------------------- text facts
+_MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)\s*(billion|million|bn|mn)?", re.I)
+_CHANGE = re.compile(r"(\d+(?:\.\d+)?)\s?%\s+(higher|lower|up|down)\s+(?:than|from|compared with)\s+((?:19|20)\d\d)", re.I)
+
+
+def text_facts(text: str, factor: float = 1.0) -> list[str]:
+    """Plain statements in narrative text -> labelled facts, e.g.
+    'Net revenues in FICC were $14.52 billion, 9% higher than 2024' ->
+       'Net revenues in FICC (2025, the year compared with 2024): $14.52 billion'
+       'Net revenues in FICC: change vs 2024 = +9% (a growth rate, not the value)'.
+    A 2B model otherwise tends to apply the growth rate to the value it was asked for."""
+    facts = []
+    for sent in re.split(r"(?<=[.;])\s+", text):
+        m = re.search(r"^(.{3,80}?)\s+(?:were|was|totaled|totalled|of)\s+\$", sent)
+        if not m:
+            continue
+        subject = m.group(1).strip(" ,")
+        money = _MONEY.search(sent, m.end() - 1)
+        if not money:
+            continue
+        ch = _CHANGE.search(sent)
+        year = f" ({int(ch.group(3)) + 1}, the year compared with {ch.group(3)})" if ch else ""
+        num = float(money.group(1).replace(",", ""))
+        unit = money_unit(money.group(2)) or ""
+        if factor != 1.0 and unit == "bn":
+            val = f"${num * factor:,.0f} million (= ${money.group(1)} billion)"
+        else:
+            val = money.group(0).strip()
+        facts.append(f"- {subject}{year}: {val}")
+        if ch:
+            sign = "+" if ch.group(2).lower() in ("higher", "up") else "-"
+            facts.append(f"- {subject}: change vs {ch.group(3)} = {sign}{ch.group(1)}% "
+                         "(a growth rate, not the value)")
+    return facts
+
+
+def _region_text(pdf, page: int, bbox) -> str:
+    p = ingest.open_doc(str(pdf))[page - 1]
+    r = (fitz.Rect(bbox) + (-PAD, -PAD, PAD, PAD)) & p.rect
+    return " ".join(p.get_text("text", clip=r).split())
+
+
+def build_context(item: dict, pdf: str | Path, vlm=None, only: list[int] | None = None,
+                  question: str | None = None) -> tuple[str, list[str]]:
+    """Evidence text for every region of an item, plus the method used per region.
+
+    When the evidence mixes $ billions (charts, narrative text) with a table in $ millions, the
+    billions are converted to millions and every block says which unit it is in: the model would
+    otherwise divide 14.89 ($bn) by 16,679 ($mn).
+
+    only: emit just these evidence indices (0-based), for looking up one part of a question; the
+    unit decision is still made over all the evidence, so the parts agree. question: a narrower
+    text to cut tables to (then only the best-matching rows are kept, see structure_table)."""
+    ev = item["evidence"]
+    charts = {i: chart_data(pdf, e["page"], e["bbox"], vlm) for i, e in enumerate(ev) if e.get("kind") == "chart"}
+    tables = {i: merge_headers(region_rows(pdf, e["page"], e["bbox"]))
+              for i, e in enumerate(ev) if e.get("kind") == "table"}
+    texts = {i: _region_text(pdf, e["page"], e["bbox"]) for i, e in enumerate(ev)
+             if e.get("kind", "text") not in ("chart", "table")}
+    t_units = {i: table_unit(r) for i, r in tables.items()}
+    to_mn = "mn" in t_units.values() and (
+        any(t and money_unit(t.get("unit")) == "bn" for t, _ in charts.values())
+        or any(re.search(r"\$\s?[\d.,]+\s*billion", x, re.I) for x in texts.values()))
+    factor = 1000.0 if to_mn else 1.0
+
     parts, methods = [], []
-    for i, e in enumerate(item["evidence"], 1):
+    if to_mn:
+        parts.append("NOTE: all dollar amounts below are in $ millions; values printed in $ billions "
+                     "were multiplied by 1,000.")
+    for i, e in enumerate(ev):
+        if only is not None and i not in only:
+            continue
         kind = e.get("kind", "text")
-        head = f"[Evidence {i}: page {e['page']}, {kind}]"
+        head = f"[Evidence {i + 1}: page {e['page']}, {kind}]"
         if kind == "chart":
-            txt, m = chart_table(pdf, e["page"], e["bbox"], vlm)
+            t, m = charts[i]
             methods.append(f"chart:{m}")
-            note = ("exact values read from the PDF" if m == "vector" else
-                    "values ESTIMATED from the chart image; may be off by a few %")
-            if txt:
-                parts.append(f"{head} data table extracted from the chart ({note}):\n{txt}")
+            note = {"vector": "exact values read from the PDF",
+                    "raster": "values MEASURED from the chart image: line positions calibrated to "
+                              "the printed axis labels, accurate to about 1% of the axis range"
+                    }.get(m, "values ESTIMATED from the chart image; may be off by a few %")
+            if t and to_mn and money_unit(t.get("unit")) == "bn":
+                t = scale_chart(t, factor, "$ millions, converted from $bn")
+            if t:
+                parts.append(f"{head} data table extracted from the chart ({note}):\n{table_to_text(t)}")
             else:
                 parts.append(f"{head} (no data could be extracted; use the image)")
-            if m != "vector":   # e.g. raster chart: whatever text the PDF has near it
+            if m not in ("vector", "raster"):   # whatever text the PDF has near the chart
                 extra = rows_to_text(region_rows(pdf, e["page"], e["bbox"]))
                 if extra:
-                    parts.append(f"[Evidence {i}: text printed in the chart region]\n{extra}")
+                    parts.append(f"[Evidence {i + 1}: text printed in the chart region]\n{extra}")
         elif kind == "table":
             methods.append("table:rows")
-            rows = merge_headers(region_rows(pdf, e["page"], e["bbox"]))
-            parts.append(f"{head} rows rebuilt from the PDF text (negative values have a minus sign):\n"
-                         f"{structure_table(rows, item.get('question'))}")
+            u = {"mn": " Dollar amounts are in $ millions.", "bn": " Dollar amounts are in $ billions."}
+            parts.append(f"{head} rows rebuilt from the PDF text (negative values have a minus sign)."
+                         f"{u.get(t_units[i], '')}\n"
+                         f"{structure_table(tables[i], question or item.get('question'), focus=question is not None)}")
         else:
             methods.append("text:native")
-            p = ingest.open_doc(str(pdf))[e["page"] - 1]
-            r = (fitz.Rect(e["bbox"]) + (-PAD, -PAD, PAD, PAD)) & p.rect
-            parts.append(f"{head} exact text:\n{' '.join(p.get_text('text', clip=r).split())}")
+            facts = text_facts(texts[i], factor)
+            block = f"{head} exact text:\n{texts[i]}"
+            if facts:
+                block += "\nFacts stated in this text:\n" + "\n".join(facts)
+            parts.append(block)
     return "\n\n".join(parts), methods
 
 

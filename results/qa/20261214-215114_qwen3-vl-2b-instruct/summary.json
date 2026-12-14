@@ -1,0 +1,42 @@
+{
+  "by_condition": {
+    "tools": {
+      "ALL": {
+        "correct": 3,
+        "n": 4,
+        "acc": 0.75
+      },
+      "modality=cross": {
+        "correct": 3,
+        "n": 4,
+        "acc": 0.75
+      },
+      "source=derived": {
+        "correct": 3,
+        "n": 4,
+        "acc": 0.75
+      }
+    },
+    "tools_noimg": {
+      "ALL": {
+        "correct": 3,
+        "n": 4,
+        "acc": 0.75
+      },
+      "modality=cross": {
+        "correct": 3,
+        "n": 4,
+        "acc": 0.75
+      },
+      "source=derived": {
+        "correct": 3,
+        "n": 4,
+        "acc": 0.75
+      }
+    }
+  },
+  "mean_latency_s": {
+    "tools": 8.21,
+    "tools_noimg": 7.81
+  }
+}

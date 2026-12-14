@@ -3,7 +3,12 @@
     1. vector   : deterministic parse of PDF drawings + text layer (chart_vector). Exact when it applies.
     2. grounded : VLM sees the crop AND the exact text printed inside it, with positions; its job
                   shrinks from reading digits to assigning given numbers to series/categories.
-    3. plain    : VLM on the image only (raster charts with no text layer).
+    3. raster   : line charts embedded as images: gridlines, ticks and line pixels are measured
+                  (chart_raster); the VLM only reads the printed axis and legend labels.
+    4. plain    : VLM on the image only.
+
+The default is vector -> raster -> plain: on the real charts the grounded prompt made the 2B model worse
+(the long span list crowds out the image), so "grounded" must be asked for explicitly.
 """
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ from pathlib import Path
 import fitz
 
 from . import ingest
+from .chart_raster import parse_raster_chart
 from .chart_vector import extract, parse_vector_chart
 from .derender import PROMPT, parse_table
 
@@ -34,7 +40,7 @@ def region_spans_text(page: fitz.Page, clip: fitz.Rect) -> str:
 
 
 def derender(pdf: str | Path, page_no: int, bbox, vlm=None, image: bytes | None = None,
-             methods=("vector", "grounded", "plain")) -> dict:
+             methods=("vector", "raster", "plain")) -> dict:
     """Return {"table", "method", "raw"}; table is None if every method failed."""
     doc = ingest.open_doc(str(pdf))
     page = doc[page_no - 1]
@@ -45,6 +51,10 @@ def derender(pdf: str | Path, page_no: int, bbox, vlm=None, image: bytes | None 
             return {"table": t, "method": "vector", "raw": None}
     if vlm is None:
         return {"table": None, "method": None, "raw": None}
+    if "raster" in methods:
+        t, raw = parse_raster_chart(page, clip, vlm)
+        if t is not None:
+            return {"table": t, "method": "raster", "raw": raw}
     img = image or ingest.render_crop(pdf, page_no, list(clip), pad=0)
     spans = region_spans_text(page, clip) if "grounded" in methods else ""
     if spans:

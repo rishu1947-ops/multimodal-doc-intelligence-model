@@ -17,6 +17,8 @@ docintel/
   baseline.py                zero-shot runner: full_page | crop | page_text | crop_text | tools | tools_noimg
   qa_tools.py                tools condition: charts -> data tables, tables -> year-labelled rows with
                              signed values, model writes arithmetic as CALC: <expr> and Python computes it
+  decompose.py               multi-source questions ("Using A from the chart and B from the table, ..."):
+                             one lookup per part on its own evidence, then a combining CALC call
   derender.py                chart->JSON table: schema, prompt, parser, cell-level P/R/F1 scorer
   chartgen.py                synthetic financial chart factory (8 chart types, exact gold tables;
                              --format pdf renders via a vector PDF, giving a text layer like real filings)
@@ -48,14 +50,17 @@ python -m docintel.baseline --ids gs25-c-fin-ficc-2023 --conditions crop_text
 
 QA accuracy on the 65 golden questions, `qwen3-vl:2b-instruct` (`results/qa/`):
 
-| condition | all | chart | table |
-|---|---|---|---|
-| full_page | 52% | 46% | 57% |
-| crop | 77% | 68% | 86% |
-| tools | **78%** | **77%** | **92%** |
-| tools_noimg | 68% | 68% | 78% |
+| condition | all | chart | table | cross |
+|---|---|---|---|---|
+| full_page | 52% | 46% | 57% | 1/4 |
+| crop | 77% | 68% | 86% | 2/4 |
+| tools | **94%** | **96%** | **92%** | **4/4** |
+| tools_noimg | 86% | 77% | 89% | **4/4** |
 
-Questions that need two pieces of evidence (0/4 under tools) and raster charts are the main remaining gaps.
+(tools / tools_noimg from `results/qa/20261214-215404_*`: raster line-chart digitizer plus question
+decomposition. Other conditions from `20261212_golden65_*`.) Raster-chart questions: 5/5 under tools (were 1/5).
+Cross questions are 4/4, but the decomposition was developed on those same 4 questions. What's left is mostly
+spurious CALCs on lookup questions; see `docs/problems-and-fixes-log.md` §3.5, §3.6 and §4.
 
 **GPU only.** The Ollama backend aborts if the model isn't 100% in VRAM. On the 4 GB RTX 3050,
 `qwen3-vl:2b-instruct` fits with `num_gpu=99` (~2-7 s per query; needs Ollama >= 0.40; the plain `qwen3-vl:2b` tag is a thinking model that runs out of tokens before answering); `qwen2.5vl:3b` does not (its 6.7 GiB vision graph forces CPU, ~150 s per query).
@@ -76,7 +81,8 @@ Series are matched by name, so legend confusion counts as wrong.
 python -m docintel.chartgen --out data/synth_charts_pdf --n 0 --n-val 150 --format pdf
 python -m docintel.eval_charts --data data/synth_charts_pdf/val.jsonl data/charts_real/real.jsonl
 ```
-Raster (image) charts, and charts the parser can't read with confidence, fall back to the VLM.
+Line charts embedded as images go to `chart_raster` (gridline calibration + line tracking; the VLM only reads
+the labels). Charts that neither parser can read with confidence fall back to the VLM.
 Current results (`results/derender/strategies/summary.md`): vector → VLM hybrid 99.3% cell F1 on
 synthetic, 82.9% on the 4 real charts. Giving the 2B VLM the PDF text made it worse; see
 `docs/chart-derendering-issue-and-fix.md` §4.3.

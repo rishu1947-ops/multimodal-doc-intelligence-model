@@ -10,6 +10,9 @@ Conditions
                or VLM derenderer, tables -> rows, text -> exact text) + a calculator: the model
                writes arithmetic as `CALC: <expr>` and Python computes it (qa_tools.py)
   tools_noimg - same as tools without the images
+  Under both tools conditions a question that names several sources ("Using A from the chart
+  and B from the table, ...") is decomposed: one lookup per part, then a combining call
+  (decompose.py). --no-decompose turns this off.
 
 Usage
   python -m docintel.baseline --golden data/goldman_2025/golden.jsonl \
@@ -23,7 +26,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from . import ingest
+from . import decompose, ingest
 from .backends import GPUPlacementError, make_backend
 from .qa_tools import apply_calculator, build_context
 from .scoring import score
@@ -59,6 +62,8 @@ PROMPT_TOOLS = (
     "- Q: What was the compound annual growth rate over 4 years? -> CALC: ((182.40 / 100) ** (1 / 4) - 1) * 100\n"
     "  ANSWER: CALC\n"
     "- Q: What was A excluding B? -> CALC: 23.05 - 6.48\n  ANSWER: CALC\n"
+    "- Q: What percentage of A and B combined came from C? -> CALC: 2.5 / (12.0 + 8.4) * 100\n"
+    "  ANSWER: CALC\n"
     "- Q: Which year had the highest X? -> ANSWER: 2019\n"
     "- Q: What was X in a year the evidence does not show? -> ANSWER: CANNOT_DETERMINE\n\n"
     "Question: {question}\n"
@@ -108,7 +113,7 @@ def build_inputs(item: dict, condition: str, pdf: Path, vlm=None) -> tuple[list[
 
 def run(golden_path: Path, model: str, conditions: list[str], out_dir: Path,
         base_url: str | None, limit: int | None, ids: list[str] | None,
-        backend: str = "ollama", num_ctx: int = 8192) -> Path:
+        backend: str = "ollama", num_ctx: int = 8192, decomp: bool = True) -> Path:
     items = load_golden(golden_path)
     if ids:
         items = [it for it in items if it["id"] in ids]
@@ -125,21 +130,32 @@ def run(golden_path: Path, model: str, conditions: list[str], out_dir: Path,
             for it in items:
                 pdf = ROOT / it["doc"]
                 tools = cond.startswith("tools")
-                images, ctx = build_inputs(it, cond, pdf, vlm if tools else None)
-                prompt = (PROMPT_TOOLS if tools else PROMPT).format(
+                question_prompt = (PROMPT_TOOLS if tools else PROMPT).format(
                     question=it["question"], unit_hint=UNIT_HINTS.get(it.get("unit", ""), ""))
-                if ctx:
-                    prompt = f"{'Evidence' if tools else 'Document text'}:\n{ctx}\n\n{prompt}"
-                calc = {}
+                calc, dec, images = {}, None, []
                 try:
-                    resp = vlm.ask(prompt, images=images, system=SYSTEM_TOOLS if tools else SYSTEM)
-                    text, lat, usage, err = resp.text, resp.latency_s, resp.usage, None
+                    if tools and decomp:
+                        dec = decompose.answer(it, pdf, vlm, with_images=cond == "tools",
+                                               final_prompt=lambda c: f"Evidence:\n{c}\n\n{question_prompt}",
+                                               system=SYSTEM_TOOLS)
+                    if dec and not dec.get("fallback"):
+                        text, lat, usage, err = dec["text"], dec["latency_s"], dec["usage"], None
+                        n_images = dec["n_images"]
+                    else:
+                        images, ctx = build_inputs(it, cond, pdf, vlm if tools else None)
+                        prompt = (f"{'Evidence' if tools else 'Document text'}:\n{ctx}\n\n{question_prompt}"
+                                  if ctx else question_prompt)
+                        resp = vlm.ask(prompt, images=images, system=SYSTEM_TOOLS if tools else SYSTEM)
+                        text, lat, usage, err = resp.text, resp.latency_s, resp.usage, None
+                        n_images = len(images)
+                        if dec:                     # a lookup found nothing: count its time too
+                            lat += dec["latency_s"]
                     if tools:
                         text, calc = apply_calculator(text)
                 except GPUPlacementError:
                     raise  # never silently fall back to CPU
                 except Exception as e:  # keep the run going; record the failure
-                    text, lat, usage, err = "", 0.0, None, repr(e)
+                    text, lat, usage, err, n_images = "", 0.0, None, repr(e), len(images)
                 s = score(text, it)
                 rec = {
                     # audit packet (report section 3.4): inputs, raw output, parse, verdict
@@ -148,7 +164,8 @@ def run(golden_path: Path, model: str, conditions: list[str], out_dir: Path,
                     "question": it["question"], "gold": it["answer"],
                     "parsed": s.parsed, "correct": s.correct, "abstained": s.abstained,
                     "score_reason": s.reason, "raw": text, "latency_s": round(lat, 2),
-                    "usage": usage, "n_images": len(images), "error": err, **calc,
+                    "usage": usage, "n_images": n_images, "error": err, **calc,
+                    **({"decomp": dec["decomp"], "decomp_fallback": bool(dec.get("fallback"))} if dec else {}),
                 }
                 fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fout.flush()
@@ -211,9 +228,11 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "results")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--ids", nargs="*", default=None)
+    ap.add_argument("--no-decompose", action="store_true",
+                    help="ask multi-source questions in one call instead of part by part")
     a = ap.parse_args()
     run(a.golden, a.model, a.conditions, a.out, a.base_url, a.limit, a.ids,
-        backend=a.backend, num_ctx=a.num_ctx)
+        backend=a.backend, num_ctx=a.num_ctx, decomp=not a.no_decompose)
 
 
 if __name__ == "__main__":

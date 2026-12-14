@@ -4,8 +4,8 @@ import fitz
 import pytest
 
 from docintel.chart_vector import parse_vector_chart
-from docintel.qa_tools import (apply_calculator, merge_headers, normalize_negative, region_rows,
-                               safe_eval, structure_table)
+from docintel.qa_tools import (apply_calculator, build_context, merge_headers, money_unit, normalize_negative,
+                               region_rows, safe_eval, scale_chart, structure_table, table_unit, text_facts)
 from docintel.scoring import score
 
 PDF = Path(__file__).resolve().parent.parent / "annual-report.pdf"
@@ -79,3 +79,36 @@ def test_structure_table_trims_long_tables_to_question_rows():
     out = structure_table(rows, "What was the provision for taxes in 2025?")
     assert out.splitlines()[0] == "Provision for taxes | 2025: 4,676 | 2024: 4,121" and "30 other rows" in out
     assert len(structure_table(rows, "What was zzz?").splitlines()) == 31   # nothing matches: keep all
+
+
+def test_text_facts_separate_value_from_growth_rate():
+    f = text_facts("Net revenues in FICC were $14.52 billion, 9% higher than 2024, primarily reflecting x. "
+                   "Other words here.")
+    assert f == ["- Net revenues in FICC (2025, the year compared with 2024): $14.52 billion",
+                 "- Net revenues in FICC: change vs 2024 = +9% (a growth rate, not the value)"]
+    f = text_facts("Net revenues in Equities were $13.43 billion, 16% lower than 2023.", factor=1000)
+    assert f[0].endswith("$13,430 million (= $13.43 billion)") and "= -16%" in f[1]
+    assert text_facts("Revenues reflected higher activity.") == []
+
+
+def test_units_and_chart_scaling():
+    assert money_unit("$bn") == "bn" and money_unit("in millions, except per share") == "mn"
+    assert money_unit("%") is None
+    assert table_unit([["Year Ended December"], ["$ in millions", "2025", "2024"]]) == "mn"
+    t = {"unit": "$bn", "series": [{"name": "Fees", "values": [1.66, 14.89]}, {"name": "As % of X", "values": [27, 28]}],
+         "_notes": {"totals": [9.4, None], "rows": [{"label": "share", "values": ["27%", "28%"]}]}}
+    t = scale_chart(t, 1000, "$ millions")
+    assert t["series"][0]["values"] == ["1,660", "14,890"] and t["series"][1]["values"] == [27, 28]
+    assert t["_notes"]["totals"] == ["9,400", None] and t["_notes"]["rows"][0]["values"] == ["27%", "28%"]
+
+
+@pytest.mark.skipif(not PDF.exists(), reason="annual report not present")
+def test_mixed_units_converted_to_millions():
+    import json
+    gold = {json.loads(l)["id"]: json.loads(l) for l in open(PDF.parent / "data/goldman_2025/golden.jsonl",
+            encoding="utf-8") if l.strip() and not l.startswith("//")}
+    item = gold["gs25-m-durable-of-awm-2025"]
+    ctx, _ = build_context(item, PDF)
+    assert "all dollar amounts below are in $ millions" in ctx and "| 2025 | 3,350 | 11,540 | 14,890 |" in ctx
+    ctx, _ = build_context(gold["gs25-m-fin-share-2025"], PDF)   # chart + text, both $bn: no conversion
+    assert "$ millions" not in ctx and "| 2025 | 4.25 | 7.2 | 11.45 | 37% |" in ctx
