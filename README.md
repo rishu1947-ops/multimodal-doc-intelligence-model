@@ -1,13 +1,57 @@
 # Multimodal Financial Document Intelligence
 
-Design: [`research/architecture-report.md`](research/architecture-report.md). Current stage: **Phase 0 baseline** (QA harness) + **Phase 3 start: chart derenderer fine-tune** (Colab).
+Reading the numbers out of charts in financial reports, so an LLM can answer questions about them with evidence. The system turns each chart into a structured data table (chart **derendering**), using a deterministic vector-PDF parser where it can and a **LoRA fine-tuned Qwen3-VL-2B** vision-language model where it can't. It is tested on the **Goldman Sachs 2025 Annual Report**.
+
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![Model](https://img.shields.io/badge/VLM-Qwen3--VL--2B-7B61FF)
+![Fine-tuning](https://img.shields.io/badge/LoRA-PEFT-orange)
+
+## Why
+
+Charts are where frontier models do worst on financial documents: they mix up legend colours, read the total bar instead of a segment, and misjudge axes. This project treats a chart as data to be extracted and checked, not as an image to guess from.
+
+## How it works
+
+```mermaid
+flowchart LR
+    P[PDF page] --> C[Chart region crop]
+    C --> V{Vector chart?}
+    V -->|yes| D[Deterministic parser<br/>fills, legend swatches,<br/>text layer, axis calibration]
+    V -->|no / pie / waterfall| G[Qwen3-VL-2B + LoRA<br/>grounded with exact PDF text]
+    D --> T[JSON data table]
+    G --> T
+    T --> S[Cell-level scorer<br/>units, precision, tolerance]
+```
+
+- **Synthetic chart factory:** 8 chart types (bar, grouped, stacked, horizontal, line, combo, pie, waterfall) with exact gold tables, rendered as vector PDFs so they have a text layer like real filings.
+- **Vector parser:** reads bars and lines straight from PDF drawing commands, matches colours to legend swatches and calibrates axes from tick labels. No model needed.
+- **VLM fallback:** Qwen3-VL-2B-Instruct fine-tuned with LoRA (r=16) on 4,000 synthetic charts on a Colab T4.
+- **Scoring:** cell-level precision/recall/F1 with unit handling (mn/bn), exact match at printed precision, ±tolerance for visual estimates, and credit for abstaining.
+
+## Results
+
+**LoRA fine-tune of Qwen3-VL-2B** (cell-level F1, 150 held-out synthetic charts):
+
+| | Base model | + LoRA |
+|---|---|---|
+| Cell F1 | 68.2% | **87.0%** |
+| Charts fully correct | 42% | **74%** |
+| Valid JSON output | 100% | 100% |
+
+**Deterministic vector parser** on the same 150 charts: **94.0% cell F1**, and 100% on stacked, grouped and horizontal bars. On the real Goldman Sachs charts it reads all 3 stacked-bar charts perfectly.
+
+Write-up of the run, including failure cases on real charts: [`results/derender/20261211_qwen3-vl-2b-n4000.md`](results/derender/20261211_qwen3-vl-2b-n4000.md). A debugging write-up: [`docs/chart-derendering-issue-and-fix.md`](docs/chart-derendering-issue-and-fix.md).
+
+## Research and design
+
+[`research/architecture-report.md`](research/architecture-report.md) reviews the 2025–2026 literature (FinDocMRE, AgentFinVQA, MultiFinRAG) and sets out the full architecture: layout parsing, chart derendering, dual text/image indexing, tool-based reasoning and verification. This repo covers Phase 0 (QA baseline harness) and Phase 3 (chart derendering).
 
 ## Not in this repo
 - `annual-report.pdf`: The Goldman Sachs Group, Inc. 2025 Annual Report (public, from Goldman Sachs
   investor relations). Save it at the repo root; tests that need it are skipped without it.
 - `checkpoints/`: LoRA adapters (~70 MB each); see `results/derender/` for how they were trained.
 
-## Layout
+## Repository layout
 ```
 annual-report.pdf            Goldman Sachs Annual Report 2025 (test document)
 docintel/
@@ -40,7 +84,7 @@ tests/                       pytest for both scorers and the chart factory
 results/<run>/               predictions.jsonl (audit records), summary.md/json
 ```
 
-## Run
+## Run the QA baseline
 ```
 python data/goldman_2025/build_golden.py
 python -m pytest -q tests
