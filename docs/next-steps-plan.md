@@ -9,7 +9,7 @@ and progress feels slow. This plan finds *why* and sets the order of work.
 Goals: a clear accuracy target on a held-out set, a working demo, and a portfolio write-up.
 Time is open-ended, so each phase ends at a **decision point** instead of a deadline.
 
-Written 15 Dec 2026. Status: Phase 0 in progress.
+Written 15 Dec 2026. Status: Phase 0 done (15 Dec); Phase 1 next.
 
 ## Verdict
 
@@ -79,6 +79,14 @@ result and correct it (Phase 4, with a bigger model). Neither fixes wrong inputs
   right→wrong and wrong→right flips between two runs. It reads the fields already in `predictions.jsonl`
   (`values@k`, `calc`, `final`, `check`, `repaired`, `source`). From then on every run is diagnosed the
   same way.
+
+**Done (15 Dec).** Baseline commit `3f93f79`; `scripts/failure_report.py` with `tests/test_failure_report.py`.
+It reproduces the natural-wording buckets above (calc 10, retrieval 8, other 3). New finding: on the
+**original wording, 9 of the 11 misses are calc** (2 retrieval), so wrong calculations are the largest bucket
+on both sets. Several fit Phase 1 directly: ROE change in points computed as % change, CAGR given as a
+fraction (`0.3028` for 30.28%), a share computed upside down (`11.45 / 11.4`). Others are wrong inputs
+(tax rate, IB share, GBM share), which formulas won't fix. Across all runs, calc is also the largest bucket
+of the first pages pipeline (23 of 37 misses).
 
 ## Phase 1: Formula subtools inside CALC (½ day)
 
