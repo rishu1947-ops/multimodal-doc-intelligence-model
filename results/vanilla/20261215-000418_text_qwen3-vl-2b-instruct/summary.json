@@ -1,0 +1,252 @@
+{
+  "slices": {
+    "ALL": {
+      "answer": {
+        "correct": 24,
+        "n": 65
+      },
+      "hit@1": {
+        "correct": 29,
+        "n": 65
+      },
+      "hit@k": {
+        "correct": 48,
+        "n": 65
+      },
+      "all@k": {
+        "correct": 47,
+        "n": 65
+      },
+      "cite": {
+        "correct": 28,
+        "n": 65
+      }
+    },
+    "modality=chart": {
+      "answer": {
+        "correct": 6,
+        "n": 22
+      },
+      "hit@1": {
+        "correct": 12,
+        "n": 22
+      },
+      "hit@k": {
+        "correct": 16,
+        "n": 22
+      },
+      "all@k": {
+        "correct": 16,
+        "n": 22
+      },
+      "cite": {
+        "correct": 10,
+        "n": 22
+      }
+    },
+    "modality=cross": {
+      "answer": {
+        "correct": 0,
+        "n": 4
+      },
+      "hit@1": {
+        "correct": 1,
+        "n": 4
+      },
+      "hit@k": {
+        "correct": 2,
+        "n": 4
+      },
+      "all@k": {
+        "correct": 1,
+        "n": 4
+      },
+      "cite": {
+        "correct": 1,
+        "n": 4
+      }
+    },
+    "modality=table": {
+      "answer": {
+        "correct": 18,
+        "n": 37
+      },
+      "hit@1": {
+        "correct": 15,
+        "n": 37
+      },
+      "hit@k": {
+        "correct": 29,
+        "n": 37
+      },
+      "all@k": {
+        "correct": 29,
+        "n": 37
+      },
+      "cite": {
+        "correct": 16,
+        "n": 37
+      }
+    },
+    "modality=text": {
+      "answer": {
+        "correct": 0,
+        "n": 2
+      },
+      "hit@1": {
+        "correct": 1,
+        "n": 2
+      },
+      "hit@k": {
+        "correct": 1,
+        "n": 2
+      },
+      "all@k": {
+        "correct": 1,
+        "n": 2
+      },
+      "cite": {
+        "correct": 1,
+        "n": 2
+      }
+    },
+    "source=derived": {
+      "answer": {
+        "correct": 8,
+        "n": 20
+      },
+      "hit@1": {
+        "correct": 4,
+        "n": 20
+      },
+      "hit@k": {
+        "correct": 11,
+        "n": 20
+      },
+      "all@k": {
+        "correct": 10,
+        "n": 20
+      },
+      "cite": {
+        "correct": 4,
+        "n": 20
+      }
+    },
+    "source=estimate": {
+      "answer": {
+        "correct": 1,
+        "n": 5
+      },
+      "hit@1": {
+        "correct": 5,
+        "n": 5
+      },
+      "hit@k": {
+        "correct": 5,
+        "n": 5
+      },
+      "all@k": {
+        "correct": 5,
+        "n": 5
+      },
+      "cite": {
+        "correct": 5,
+        "n": 5
+      }
+    },
+    "source=printed_label": {
+      "answer": {
+        "correct": 3,
+        "n": 12
+      },
+      "hit@1": {
+        "correct": 5,
+        "n": 12
+      },
+      "hit@k": {
+        "correct": 7,
+        "n": 12
+      },
+      "all@k": {
+        "correct": 7,
+        "n": 12
+      },
+      "cite": {
+        "correct": 4,
+        "n": 12
+      }
+    },
+    "source=table": {
+      "answer": {
+        "correct": 12,
+        "n": 22
+      },
+      "hit@1": {
+        "correct": 14,
+        "n": 22
+      },
+      "hit@k": {
+        "correct": 21,
+        "n": 22
+      },
+      "all@k": {
+        "correct": 21,
+        "n": 22
+      },
+      "cite": {
+        "correct": 14,
+        "n": 22
+      }
+    },
+    "source=text": {
+      "answer": {
+        "correct": 0,
+        "n": 2
+      },
+      "hit@1": {
+        "correct": 1,
+        "n": 2
+      },
+      "hit@k": {
+        "correct": 1,
+        "n": 2
+      },
+      "all@k": {
+        "correct": 1,
+        "n": 2
+      },
+      "cite": {
+        "correct": 1,
+        "n": 2
+      }
+    },
+    "source=unanswerable": {
+      "answer": {
+        "correct": 0,
+        "n": 4
+      },
+      "hit@1": {
+        "correct": 0,
+        "n": 4
+      },
+      "hit@k": {
+        "correct": 3,
+        "n": 4
+      },
+      "all@k": {
+        "correct": 3,
+        "n": 4
+      },
+      "cite": {
+        "correct": 0,
+        "n": 4
+      }
+    }
+  },
+  "n": 65,
+  "mean_latency_s": 11.84,
+  "model": "qwen3-vl:2b-instruct",
+  "mode": "text",
+  "k_text": 3,
+  "k_images": 1
+}

@@ -1,0 +1,131 @@
+"""Answer rules: lookup vs calculation, the evidence gate, first-valid CALC, lookup CALC ignored."""
+from docintel.answer_check import check, gate, needs_calculation
+from docintel.qa_tools import apply_calculator
+
+
+def test_needs_calculation():
+    assert needs_calculation("By what percentage did net revenues grow from 2024 to 2025?")
+    assert needs_calculation("What was the efficiency ratio (total operating expenses / net revenues)?")
+    assert needs_calculation("How much did market making revenues change from 2024 to 2025?")
+    assert not needs_calculation("What were investment banking revenues in 2025?")
+    assert not needs_calculation("Which year had the highest Equities financing net revenues?")
+    assert not needs_calculation("What was the average number of diluted common shares in 2024?")
+
+
+def test_first_valid_calc_wins_over_a_junk_loop():
+    reply = "CALC: (41453 - 35067) / 35067 * 100\n" + "CALC: 181.567\n" * 10 + "CALC: 181"
+    _, info = apply_calculator(reply)
+    assert round(info["calc_result"], 2) == 18.21
+
+
+def test_first_calc_that_fails_falls_through_to_the_next():
+    _, info = apply_calculator("CALC: total / 2\nCALC: 10 / 4\nANSWER: CALC")
+    assert info["calc_result"] == 2.5
+
+
+def test_lookup_ignores_calc_unless_answer_defers():
+    text, info = apply_calculator("CALC: 105804 / 105804\nANSWER: 12.7", lookup=True)
+    assert info["calc_result"] is None and text.strip().endswith("ANSWER: 12.7")
+    _, info = apply_calculator("CALC: 2 + 3\nANSWER: CALC", lookup=True)
+    assert info["calc_result"] == 5
+
+
+def test_evidence_gate():
+    ctx = "Provision for credit losses | 2025: -1,113 | 2024: 1,348\nNet revenues $58.28 billion"
+    assert check("-1,113", None, ctx, lookup=True)[0]
+    assert not check("1113", None, ctx, lookup=True)[0]           # lost sign is caught
+    assert check("58,280", None, ctx, lookup=True)[0]             # $bn <-> $mn rescale allowed
+    assert not check("999", None, ctx, lookup=True)[0]
+    assert check("CANNOT_DETERMINE", None, ctx, lookup=True)[0]
+    assert check("2019", None, "2019 2025 bars", lookup=True)[0]
+    assert check("12.3", "1348 / -1113 * 100", ctx, lookup=False)[0]
+    assert not check("12.3", "1348 / 777 * 100", ctx, lookup=False)[0]   # made-up input
+    assert gate("ANSWER: 5", False).endswith("ANSWER: CANNOT_DETERMINE")
+    assert gate("ANSWER: 5", True) == "ANSWER: 5"
+
+
+def test_has_answer_line():
+    from docintel.answer_check import has_answer_line
+    assert has_answer_line("Row X.\nANSWER: 5")
+    assert not has_answer_line("EVIDENCE 2: Net earnings 2023: $7,907\n" * 5)
+    assert not has_answer_line("ANSWER:")
+
+
+def test_calc_operands_are_unsigned():
+    ctx = "Net interest income | 2025: 13,559 | 2024: 8,056\nMarket making 2023: 18,238"
+    assert check("68.3", "(13,559 - 8,056) / 8,056 * 100", ctx, lookup=False)[0]
+    assert check("-245", "17993 - 18238", "17,993 18,238", lookup=False)[0]
+    assert check("1.5", "-1,113 / 742", "(1,113) and 742", lookup=False)[0]
+
+
+def test_cut_repetition_stops_at_first_repeated_sentence():
+    from docintel.answer_check import cut_repetition
+    loop = "ROE for 2025 was 15.0%. The ROE for 2025 was 15.0%. " + "The ROE for 2025 was 15.0%. " * 40
+    assert cut_repetition(loop) == "ROE for 2025 was 15.0%. The ROE for 2025 was 15.0%."
+    assert len(cut_repetition("word " * 1000)) <= 800
+
+
+def test_repair_prompt_shows_only_question_and_cut_draft():
+    from docintel.answer_check import repair_prompt
+    p = repair_prompt("What was ROE in 2025?", "It was 15.0%. It was 15.0%. It was 15.0%.")
+    assert "What was ROE in 2025?" in p and p.count("It was 15.0%") == 1 and "ANSWER:" in p
+
+
+def test_ask_regions_repairs_a_reply_without_answer_line(monkeypatch):
+    from types import SimpleNamespace
+    from docintel import qa_tools
+    from docintel.backends import VLMResponse
+    from docintel.vanilla import qa
+
+    region = SimpleNamespace(page=91)
+    monkeypatch.setattr(qa, "retrieve_evidence",
+                        lambda ix, q, k: ([(region, 1.0)], [{"page": 91, "bbox": [0, 0, 9, 9], "kind": "table"}]))
+    monkeypatch.setattr(qa_tools, "build_context", lambda item, pdf, vlm: ("ROE | 2025: 15.0%", ["table:rows"]))
+
+    class LoopingVLM:
+        def __init__(self):
+            self.prompts = []
+
+        def ask(self, prompt, images=None, system=None):
+            self.prompts.append(prompt)
+            text = ("The ROE for 2025 was 15.0%. " * 30 if len(self.prompts) == 1
+                    else "15.0%\nSOURCE: page 91")          # repair replies often drop 'ANSWER:'
+            return VLMResponse(text, 1.0, "fake", {})
+
+    rindex = SimpleNamespace(pdf="x.pdf")
+    vlm = LoopingVLM()
+    r = qa.ask_regions(rindex, "What was the firm's ROE in 2025?", vlm, k_images=0, decomp=False)
+    assert r["repaired"] and r["answer"] == "15.0%" and r["supported"] and len(vlm.prompts) == 2
+    assert r["draft"].startswith("The ROE for 2025")
+
+    vlm = LoopingVLM()        # repair off: the loop is withheld as before
+    r = qa.ask_regions(rindex, "What was the firm's ROE in 2025?", vlm, k_images=0, decomp=False, repair=False)
+    assert not r["repaired"] and r["answer"] == "CANNOT_DETERMINE" and len(vlm.prompts) == 1
+
+
+def test_restates_rejects_numbers_the_draft_never_gave():
+    from docintel.answer_check import restates
+    draft = "The impact from the Apple Card transition was $2.26 billion. Total revenues were $58.28 billion."
+    assert restates(draft, "$2.26 billion") and restates(draft, "CANNOT_DETERMINE") and restates(draft, "Goldman Sachs")
+    assert not restates(draft, "56.02")             # 58.28 - 2.26: a calculation the draft never made
+    assert not restates("ROE for 2025 was 15.0%.", "ROE for 2025 was 15.0% for 2025. The ROE was 15.0%.")
+
+
+def test_answer_type():
+    from docintel.answer_check import answer_type_ok
+    assert answer_type_ok("In which year did X first exceed $5 billion?", "2023")[0]
+    assert not answer_type_ok("Between 2021 and 2025, which year had the highest X?", "3350")[0]
+    assert answer_type_ok("Between 2021 and 2025, which year had the highest X?", "2025")[0]
+    assert answer_type_ok("In the 'AWM' chart, which year had the highest X?", "2025")[0]
+    assert not answer_type_ok("Of A, B and C, which had the highest return?", "375.30")[0]
+    assert answer_type_ok("Of A, B and C, which had the highest return?", "Goldman Sachs")[0]
+    assert answer_type_ok("What was ROE in 2025?", "15.0%")[0]
+    assert answer_type_ok("Which year ...?", "CANNOT_DETERMINE")[0]
+
+
+def test_parse_repair_reads_a_bare_value_as_the_answer():
+    from docintel.answer_check import parse_repair
+    assert parse_repair("15.0%") == "ANSWER: 15.0%"
+    assert parse_repair("$13.43 billion  \nSOURCE: page 101") == "ANSWER: $13.43 billion\nSOURCE: page 101"
+    assert parse_repair("ANSWER: 2.26\nSOURCE: page 5") == "ANSWER: 2.26\nSOURCE: page 5"
+    assert parse_repair("SOURCE: page 3") == "" and parse_repair("  ") == ""

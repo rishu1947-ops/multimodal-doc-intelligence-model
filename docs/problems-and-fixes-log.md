@@ -1,7 +1,7 @@
 # Problems and fixes log
 
 **Project:** multimodal financial document intelligence (Goldman Sachs 2025 Annual Report)
-**Covers:** 2 to 14 December 2026, commit `05b05e6` plus uncommitted work of 12 to 14 Dec (sections 3.4 to 3.6)
+**Covers:** 2 to 15 December 2026, commit `05b05e6` plus uncommitted work of 12 to 15 Dec (sections 3.4 to 3.10)
 **Model used throughout:** `qwen3-vl:2b-instruct` unless stated otherwise
 
 The chart work has a longer write-up in [`chart-derendering-issue-and-fix.md`](chart-derendering-issue-and-fix.md).
@@ -18,7 +18,10 @@ This file lists every problem we hit, across the whole project, and what we did 
 | Raster line charts (image only), 2 real GS charts | every point within 2.5% of the printed values |
 | Chart → table, vector parser, 150 synthetic PDF charts | 98.8% cell F1, 96% fully correct |
 | Chart → table, hybrid (vector → VLM), 4 real GS charts | 82.9% cell F1, 3/4 fully correct |
-| Tests | 76 passing |
+| **End-to-end, regions pipeline** (system finds its own evidence) | **83%**; wrong number given on 10 of 65 (3.10) |
+| End-to-end, same 65 questions reworded without naming their source | **68%**, 18 wrong; evidence in the top 3 for 85% |
+| End-to-end, pages pipeline (reference) | markdown 43% (page hit@3 78%), text 37% (hit@3 74%) |
+| Tests | 106 passing |
 
 ---
 
@@ -270,15 +273,207 @@ Fixed 1 (leader question, no image); broke 3, none of them using the new phrasin
 All three are calculator-policy failures that this small model shows whenever the prompt shifts. Not tuned further
 on the same 65 questions; see section 4.
 
+### 3.7 The system never had to find its evidence (14 Dec)
+
+**Problem:** every golden item carries its evidence page and bbox, and every QA condition so far used them.
+The tuned parts were measured with the hardest step (finding the evidence) done by hand, and there was no
+way to ask a new question of a PDF.
+
+**Decision:** build a plain end-to-end pipeline first (`docintel/vanilla/`), then add the tuned parts back
+one at a time and measure each. Vanilla v0: one chunk per page (native text), BM25, the top 3 pages as text
+plus the top page as an image, a generic prompt with CALC and a `SOURCE: page N` line. The gold page is used
+only for scoring.
+
+**Result** (`results/vanilla/20261214-222107_*`): **43% answers** (vs 94% for `tools` with hand-given
+evidence), page hit@1 45%, hit@3 74%, 11.3 s per question. The 37 misses split evenly: 12 gold page not
+retrieved, 12 made-up CALC, 13 wrong value read or abstained.
+
+**Scoring caveat:** some values are printed on several pages (p. 244 repeats the segment table; p. 91,
+238 and 240 repeat statement-of-earnings figures). A correct answer cited from such a page counts as a
+wrong citation, and retrieval of it as a miss.
+
+### 3.8 Markdown ingestion with pymupdf4llm (15 Dec)
+
+**Idea:** LLMs read Markdown well, and we already saw that labelled table structure helps (3.3). Convert the
+report to Markdown and keep charts and pictures as separate image files.
+
+**Choosing the converter** (3 pages: the chart page 5, segment table 96, statement of earnings 160):
+
+| | MarkItDown 0.1.10 | pymupdf4llm 2.2 |
+|---|---|---|
+| Statement of earnings | Pipe table, but dropped Professional fees 2025 (`1,770`) onto a stray line and split the table | Clean pipe table; some `<br>` noise and a mangled "Year Ended December" header |
+| Chart page | Chart labels mixed into the body text of the neighbouring column | Chart found, heading kept, labels in a separate block |
+| Charts / images saved | No | Yes, vector charts included (PNG crop of the plot; title and legend stay in the text) |
+
+MarkItDown's PDF path is plain text extraction; it is built for Office and HTML files. We chose pymupdf4llm.
+
+**Dependency problems:**
+- pymupdf4llm needs PyMuPDF >= 1.25.4 from 0.0.18 on; we had 1.24.14. `pip` picked **pymupdf4llm 2.0, an
+  empty release** (metadata only, no code) because it declares no requirements. 0.0.17, the last real release
+  for 1.24, makes no tables and saves no chart images.
+- Upgraded PyMuPDF to 2.2. Checked in a separate venv first: all 84 tests pass, and the vector parser gives the
+  same scores (98.8% synthetic, 71.9% real); 156 estimated values shift by at most 0.0065%.
+- PyMuPDF 2.2 extracts text with different whitespace (186 of 274 pages differ), so the text baseline was rerun
+  under 2.2 to compare like with like.
+
+**Result** (`results/vanilla/20261215-*`): see the README table. Markdown 43% vs text 37%; page hit@1 49% vs
+45%, hit@3 78% vs 74%; wrong answers with a made-up CALC 17 vs 22. 9 fixed, 5 broken. Of the 5 broken, the two
+where the gold page was shown are model errors: `(1,113)` answered as `1113` (sign lost; the tools condition
+fixed this with `normalize_negative`), and a correct CALC followed by a loop of `CALC: 181.567` lines, where
+the calculator takes the last CALC line.
+
+**Noise:** the PyMuPDF upgrade alone (whitespace only, same retrieval) moved text mode from 43% to 37%
+(0 fixed, 4 broken). Differences of about ±4 questions are within run-to-run sensitivity; the Markdown gain is
+consistent in direction but about that size.
+
+### 3.9 Regions instead of pages, the tools path on retrieved evidence, answer rules (15 Dec)
+
+**Why the pages pipeline stalled at 43%:** even with the gold page ranked first it got 16 of 32 right. Given
+three whole pages (~5,000 tokens), the 2B model read the wrong number. With hand-drawn evidence the tools path
+(regions, structured tables, chart parsers, CALC) scored 94%, so the missing piece was finding regions.
+
+**Regions** (`docintel/vanilla/regions.py`): pymupdf4llm's layout boxes become search units. Tables match the
+hand-drawn boxes closely (p. 160: `[36,57,560,464]` vs `[34,55,562,470]`); paragraphs are one `text` box each.
+
+| # | Problem | Fix |
+|---|---|---|
+| 3.9.1 | Charts are found as `picture` boxes of the plot only; the parsers need the title and legend | Merge the heading (or one short line) within 45 pt above and the captions/short lines within 25 pt below |
+| 3.9.2 | The raster VaR chart (p. 139) was dropped: the "≥ 3 printed numbers" test meant to skip photos fails on an image with no text layer | Also accept pictures that are mostly white (≥ 50% near-white) with ≤ 64 colours and at least 120 × 80 pt. Photos are ≤ 24% white or ≥ 97 colours. All 7 charts found, boxes match the hand-drawn ones |
+| 3.9.3 | On p. 261 a whole paragraph above the chart became its "title" | Only headings, captions or text boxes ≤ 25 pt tall are merged |
+| 3.9.4 | A chart's title was reused as the heading of every later region on the page, so all regions "were" the chart | Headings already merged into a chart are skipped. A first fix (same column only) was wrong: sections run on into the next column (p. 96), and it cost 3 table hits |
+| 3.9.5 | Tables lost to short MD&A paragraphs repeating the same phrases (gold table 5th) | If the question names exactly one kind ("... chart", "per the ... table", "statements of earnings"), search only that kind. **Caveat:** every golden question names its source, so this flatters our set |
+| 3.9.6 | Long tables lost to short tables sharing the row labels (segment *assets* above segment *results*) | BM25 `b` = 0.3 for regions (0.75 for pages). Gold region in top 3: 55 / 58 / 59 / 55 of 65 for b = 0.75 / 0.5 / 0.3 / 0. Tuned on these questions |
+| 3.9.7 | Cross question: one region per part picked the segment assets table | Two regions per part |
+
+Retrieval, gold region in top 3: 85% → **91%** (charts 22/22). Page hit@1 49% → 77%.
+
+**Answer rules** (`docintel/answer_check.py`, `qa_tools.apply_calculator`):
+- The first CALC that contains arithmetic and evaluates is used, not the last (the junk loop in 3.8).
+- Lookup questions (no growth / change / ratio / share / margin / CAGR / sum / formula wording) ignore a CALC
+  unless the model's ANSWER defers to it. The rule catches all 20 derived questions; its 3 false alarms are
+  printed ratios and an annotated CAGR, where it just doesn't suppress the CALC.
+- **Evidence check:** a looked-up number must be in the evidence (signed, 1% tolerance, $bn ↔ $mn allowed);
+  every CALC input must be in the evidence. A reply with no ANSWER line (a repetition loop) is not an answer.
+  Failing answers are withheld as CANNOT_DETERMINE.
+- Bug found in the first full run: CALC inputs were read with their operator as a sign (`13,559 - 8,056`
+  → −8,056, "not in evidence"), which withheld 4 correct calculations. Inputs are now read unsigned.
+
+**Result** (`results/vanilla/20261215-015716_regions_*`):
+
+| | pages, markdown | regions |
+|---|---|---|
+| Correct | 43% | **74%** (charts 86%, tables 68%, cross 3/4) |
+| Wrong number given | 37 / 65 | **9 / 65** |
+| Right when it answers | 44% | **91%** |
+| Page hit@1 / @3 | 49% / 78% | 77% / 95% |
+| s / question | 12.2 | 14.6 |
+
+The evidence check withheld 9 answers: 8 were wrong, 1 was right only because the scorer read a stray last
+line. 63 of 65 ungated replies were identical to the run before the bug fix.
+
+**Still wrong (9):** 5 percentage-scale CALCs (`0.214` for 21.4%, `750` for 7.5 points, a share computed the
+wrong way round), 3 wrong values read, 1 cross question. Not retrieved: 3.
+
+**Not rerun:** the `tools` baseline (94%) used the last-CALC rule; it has not been rerun with the new one.
+
+### 3.10 Questions that don't name their source; row-level table search; format repair (15 Dec)
+
+**Problem:** every golden question says where its answer is ("Per the segment operating results table, ...").
+The region search leaned on that wording (the kind hint, 3.9.5), and real users won't give it.
+
+**Natural-wording set** (`data/goldman_2025/build_natural.py` → `golden_natural.jsonl`): the same 65 items
+(ids, answers, units, evidence), 59 questions reworded with no chart, table or statement named, some with the
+abbreviations people use (EPS, ROE, AWM). The four unanswerable items were checked against every page: 2022 EPS,
+2022 AWM net revenues, 2026 revenues and 2020 FICC financing are printed nowhere.
+
+**New metric, `values@k`:** the gold box is among the k regions, or every number the answer needs is printed in
+them (the answer for lookups; the recorded inputs, or the answer itself, for derived items). It credits copies:
+p. 244 repeats p. 96, p. 95 prints the effective tax rate a derived question asks to compute. It does not credit
+"$41.45 billion" for a question asked in $ millions, because the scorer doesn't either.
+
+**Retrieval** (gold evidence in the top 3 regions, `values@3`):
+
+| search | original wording | natural wording | natural, tables |
+|---|---|---|---|
+| 15 Dec: BM25 over whole regions (b = 0.3) + kind hint | 95% | **63%** | 22 / 37 |
+| `nomic-embed-text` embeddings only | 68% | 32% | 2 / 37 |
+| hybrid BM25 + embeddings (RRF) | 89% | 43% | 7 / 37 |
+| best table always in the top 3 | 94% | 69% | 28 / 37 |
+| tables searched row by row, b = 0.3 | 94% | 52% | 13 / 37 |
+| tables searched row by row, b = 0.75 | 95% | 71% | 21 / 37 |
+| **rows, b = 0.75, + table slot** (now the default) | **97%** | **85%** | **29 / 37** |
+
+| # | Problem | Fix |
+|---|---|---|
+| 3.10.1 | Embeddings made it worse. Prose questions match prose paragraphs; there are 2,461 paragraphs and 231 tables, and a table of numbers embeds as one vague vector. Embeddings did help where expected (abbreviations, paraphrases), but far less than they cost | Not used. Stripping the numbers from tables before embedding: same on natural wording (32%) |
+| 3.10.2 | Searched whole, a 40-row table is one long bag of words: it loses to short paragraphs repeating the same phrases | Each table row with numbers is a search unit (page header + table heading + section label + row label + column header); a table scores as its best row. Units are short, so the usual b = 0.75 fits |
+| 3.10.3 | Even then, prose questions put MD&A paragraphs above the table holding the figure | If a question names no kind and no table made the top 3, the best table in the top 10 replaces the lowest paragraph |
+| 3.10.4 | First version of the slot evicted the p. 139 VaR chart and took tables ranked ~200th | The slot replaces only a paragraph, never a chart, and only for a table in the top 10 |
+| 3.10.5 | The column-header row ("$ in millions 2025 2024") became a search unit (years count as numbers) | Skipped |
+
+`--units regions` reproduces the 15 Dec search.
+
+**Answers.** Search found far more evidence for natural questions (63% → 85%) but answers rose only 55% → 58%.
+11 replies had no ANSWER line, 8 of them a sentence repeated up to the 384-token limit ("The ROE for 2025 was
+15.0%." × 30), the rest prose ("The answer is $13.43 billion."). The value was usually right; the evidence check
+withheld it. With original wording this happened 4 times.
+
+**Format repair** (`answer_check.repair_prompt`, `parse_repair`, `restates`): a reply with no ANSWER line gets one
+follow-up call with only the question and the draft, cut where the repetition starts, asking for the answer
+value. Four versions:
+
+| version | natural: right / wrong among the 11 repaired | why it changed |
+|---|---|---|
+| 1. CALC / ANSWER / SOURCE lines | 4 / 5 | Invented calculations the draft never made (`58.28 - 2.26` for a draft saying 2.26) |
+| 2. ANSWER / SOURCE "as the draft states it" | 3 / 7 | Copied whole sentences; the first number read was the year ("ROE for 2025 was ...") |
+| 3. "only the value, not a sentence" | 0 / 0 | Right values ("15.0%", "$2.26 billion"), but without the `ANSWER:` prefix, so all rejected |
+| **4. as 3, first line read as the answer** | **6 / 3** | |
+
+Guards kept: a repaired number must be in the draft (`restates`), a repaired answer longer than 8 words is
+dropped, and the evidence check runs after. The 3 wrong ones restate wrong drafts (VaR trough 81.6, preferred
+dividends −4,189 from a cash flow line, "S&P 500 Financials" as the best performer): wrong before, but hidden.
+A sentence-splitting bug was caught by the tests on the way: "15.0" was split at the decimal point.
+
+**Answer type** (`answer_check.answer_type_ok`, every reply): "which year" must be answered with a year, other
+"which ..." questions with a name. Checked offline first: it rejects no gold answer and no correct prediction in
+any run. In the final runs it withheld one wrong answer (3350 for "which year").
+
+**Result** (`results/vanilla/20261215-124610_*`, `-125159_*`, `-125714_*`, `-134409_*`, `-135016_*`):
+
+| | original wording | natural wording |
+|---|---|---|
+| 15 Dec pipeline (whole regions, no repair) | 74%, 9 wrong | 55%, 18 wrong |
+| + row search and table slot | 80%, 10 wrong | 58%, 15 wrong |
+| **+ format repair and answer type** | **83%, 10 wrong** | **68%, 18 wrong** |
+| evidence in the top 3 (`values@3`) | 97% | 85% |
+
+**What's left on natural wording (21 misses):** 8 with the evidence not in the top 3. 13 with it there:
+- mixed evidence leads the model to the wrong number: a table on p. 244 next to the AWM chart gave 16.316 for
+  durable revenues; the 2024 column instead of 2025; the 2021 value for an unanswerable 2020 question
+- 5 calculations with wrong inputs or scale (`152000` for a $ mn change, `100.0` for a points change)
+- 3 cross questions without "Using A from X and B from Y" wording, so they aren't split into parts (3.6);
+  cross is 1 of 4
+- the restated wrong drafts above
+
+**Caveats:** the row units, b, the slot, its window of 10, the repair prompt and the answer-type rule were all
+chosen while looking at these 65 questions (both wordings). Run-to-run sensitivity is about ±4 questions.
+The natural set is a rewording of the same questions, not new ones.
+
 ---
 
 ## 4. Still open
 
 | Problem | Why it matters | Next step |
 |---|---|---|
-| **Spurious CALC on lookup questions** | A "which year" or read-off question gets a made-up CALC whose result replaces the right answer (3.6) | When the question asks "which ...", keep a label answer over a CALC result; check against unanswerable items |
+| **Results are dev-set numbers** | Kind hint, BM25 b, answer rules were chosen looking at the same 65 questions | Grow the set (200–300, a second filing) and keep a held-out test split |
+| Percentage scale in CALC | 5 of 9 remaining wrong answers: fraction vs percent, or ×100 twice | For a % question, flag a CALC result outside the plausible range; add a `* 100` example |
+| Natural wording: 68% vs 83% | Evidence not in the top 3 for 10 of 65; with it there, mixed evidence (chart + table + paragraph) still leads to wrong numbers (13 misses) | A reranker over the top ~20 (cross-encoder or the answering model); an embedding model trained on tables; show the model fewer, better regions |
+| Wrong drafts surface through repair | 3 of 11 repaired answers restate a wrong draft | Second opinion on repaired answers (re-ask with only the region the draft cites) |
+| Duplicate tables (10-K repeats p. 96 on p. 244) | Right answers from the copy are scored as retrieval misses | Accept every region holding the same printed value |
+| Golden set has one evidence page per item | Values printed on several pages make hit@k and cite undercount | Record every page where a printed value appears as acceptable evidence |
+| Spurious CALC on lookup questions | Addressed in 3.9 (CALC ignored on lookup questions); not yet applied to the `tools` baseline runner | Rerun the baseline |
 | **Answers shift with any prompt edit** | Greedy decoding: one example line flipped 4 unrelated answers (3.6) | Judge prompt changes on a larger set, or over several paraphrased prompts |
-| Decomposition only for "Using A from X and B from Y" questions | Real users won't phrase it like the golden set | Let the model plan the parts, or detect multi-source questions from the evidence |
+| Decomposition only for "Using A from X and B from Y" questions | Natural wording: cross questions 1 of 4 (3.10) | Let the model plan the parts, or detect multi-source questions from the evidence |
 | Raster charts without gridlines, or same-colour lines with many crossings | The digitizer refuses (falls back to the VLM) | Calibrate from tick-label positions; better line tracking |
 | Text questions: only 2 | Too few to judge | Add more text questions |
 | `tools_noimg` errors with units and spurious division | The model divides or rescales when it shouldn't | Tighten the prompt examples; consider normalising `$` and units in the evidence |

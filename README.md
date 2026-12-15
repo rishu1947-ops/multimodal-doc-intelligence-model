@@ -56,6 +56,12 @@ Write-up of the run, including failure cases on real charts: [`results/derender/
 annual-report.pdf            Goldman Sachs Annual Report 2025 (test document)
 docintel/
   ingest.py                  page render, evidence crops, native text (page / region)
+  vanilla/                   end-to-end pipeline: index.py (page chunks, text or markdown, + BM25),
+                             regions.py (layout regions: tables, charts, paragraphs; row-level table search),
+                             qa.py (retrieve -> tools evidence -> VLM -> format repair -> answer rules +
+                             citation), evaluate.py, CLI
+  answer_check.py            lookup vs calculation, evidence check that withholds unsupported answers,
+                             answer type, format repair for replies with no ANSWER line
   scoring.py                 rule-based scorer: units (mn/bn), exact-at-printed-precision, ±tolerance, abstention
   backends.py                Ollama (GPU-enforced) + OpenAI-compatible backends
   baseline.py                zero-shot runner: full_page | crop | page_text | crop_text | tools | tools_noimg
@@ -75,6 +81,7 @@ docintel/
 data/goldman_2025/
   build_golden.py            source of truth for the golden set (derivations shown in code)
   golden.jsonl               generated; 65 items, verified=false until reviewed
+  build_natural.py           the same 65 questions reworded without naming their source -> golden_natural.jsonl
   check_golden.py            checks golden answers against the PDF
 data/charts_real/            real-chart derender eval set (4 GS charts, never trained on; with pdf/page/bbox)
 data/synth_charts_pdf/       150 synthetic val charts as PDFs (text layer + drawings)
@@ -83,6 +90,66 @@ scripts/make_colab_notebook.py  writes the notebook + dist/colab_bundle.zip
 tests/                       pytest for both scorers and the chart factory
 results/<run>/               predictions.jsonl (audit records), summary.md/json
 ```
+
+## End-to-end pipeline (start here)
+
+The QA baseline further down is given each question's evidence page and box by hand. The end-to-end
+pipeline is given only the PDF and the question, and has to find the evidence itself.
+
+```
+PDF -> pymupdf4llm layout -> regions: tables, charts (picture + title + legend), paragraphs
+    -> BM25 over regions; tables searched row by row (a table scores as its best row);
+       charts/tables only if the question names one, else the best table keeps one of the 3 places
+    -> evidence: tables as year-labelled rows, charts as data tables (vector / raster parser, else VLM),
+       exact text, units aligned; multi-source questions looked up part by part
+    -> qwen3-vl:2b-instruct writes CALC / ANSWER / SOURCE
+       (no ANSWER line, e.g. a repetition loop: one short call restates the draft's answer)
+    -> answer rules: first valid CALC; CALC ignored on lookup questions; 'which year' needs a year;
+       evidence check: a number not supported by the evidence is withheld (CANNOT_DETERMINE)
+```
+
+```
+python -m docintel.vanilla index annual-report.pdf --mode markdown     # one-off, ~2.5 min
+python -m docintel.vanilla ask annual-report.pdf "What were investment banking revenues in 2025?" --pipeline regions
+python -m docintel.vanilla eval --pipeline regions      # golden set end to end -> results/vanilla/<run>/
+python -m docintel.vanilla eval --pipeline regions --golden data/goldman_2025/golden_natural.jsonl
+python -m docintel.vanilla eval --pipeline regions --retrieval-only
+python -m docintel.vanilla eval --pipeline regions --units regions     # 15 Dec search: whole regions
+```
+
+The simpler `--pipeline pages` (default; `--mode text|markdown`) gives the model the top 3 pages as text and
+the top page as an image. It is kept as the reference point. `--mode markdown` writes the whole report to
+`cache/vanilla/<pdf>-<sha>-markdown/report.md` with charts and pictures in `images/` (needs `pymupdf>=2.2`,
+`pymupdf4llm`).
+
+Two question sets, same 65 items and answers: `golden.jsonl`, where every question names its source ("Per the
+segment operating results table, ..."), and `golden_natural.jsonl`, the same questions as a user would ask them
+("What were Global Banking & Markets net revenues in 2025?"). The gold page/box is used only for scoring
+(`results/vanilla/20261215-*`, PyMuPDF 2.2). `values@3`: the numbers the answer needs are printed in the 3
+regions shown (a copy of the table on another page counts).
+
+| pipeline | answer | wrong number given | evidence in top 3 (`values@3`) | page hit@1 | s / question (median) |
+|---|---|---|---|---|---|
+| pages, text | 37% | 41 / 65 | – | 45% | 11.8 (mean) |
+| pages, markdown | 43% | 37 / 65 | – | 49% | 12.2 (mean) |
+| regions, 15 Dec (whole regions, no repair) | 74% | 9 / 65 | 95% | 77% | 4.7 |
+| **regions, now** | **83%** | **10 / 65** | **97%** | **92%** | 4.2 |
+| regions 15 Dec, natural wording | 55% | 18 / 65 | 63% | 37% | 3.9 |
+| **regions now, natural wording** | **68%** | **18 / 65** | **85%** | **49%** | 4.6 |
+
+Now, by modality: charts 95%, tables 76%, cross-source 3 of 4, text 2 of 2 (natural wording: 68%, 70%, 1 of 4,
+2 of 2). With the evidence given by hand, the tools path scored 94% (`results/qa/`).
+
+- **Natural wording is the honest number.** The 15 Dec search found the evidence for 63% of natural questions
+  because it relied on questions naming their source. Searching tables row by row and keeping a place for the
+  best table raised that to 85%. Embeddings (`nomic-embed-text`) made it worse: prose questions match prose
+  paragraphs, and tables almost vanished from the results.
+- **Format repair:** the 2B model often finds the value and then loops or answers in prose without an ANSWER
+  line (11 of 65 on natural wording). One follow-up call restates the draft's answer; a repaired number must be
+  in the draft, and the evidence check still applies. It fixed 6 and exposed 3 wrong drafts.
+- **These are dev-set numbers:** the search changes, the repair and the answer rules were chosen while looking
+  at these 65 questions (both wordings), and run-to-run sensitivity is about ±4 questions. See
+  `docs/problems-and-fixes-log.md` §3.9 and §3.10.
 
 ## Run the QA baseline
 ```

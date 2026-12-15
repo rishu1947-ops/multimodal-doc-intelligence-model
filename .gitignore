@@ -10,3 +10,4 @@ data/synth_charts_pdf/
 results/derender/strategies/
 # third-party source document (download separately; see README)
 annual-report.pdf
+cache/

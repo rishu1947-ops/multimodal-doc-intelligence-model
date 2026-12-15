@@ -32,7 +32,11 @@ PAD = ingest.CROP_PAD
 def region_rows(pdf: str | Path, page: int, bbox: list[float], pad: float = PAD) -> list[list[str]]:
     """Words in a region grouped into visual rows (by vertical centre), each row split into cells
     at wide horizontal gaps. A lone '$' is joined to the number after it."""
-    p = ingest.open_doc(str(pdf))[page - 1]
+    return page_rows(ingest.open_doc(str(pdf))[page - 1], bbox, pad)
+
+
+def page_rows(p: fitz.Page, bbox: list[float], pad: float = PAD) -> list[list[str]]:
+    """region_rows on an open page."""
     r = (fitz.Rect(bbox) + (-pad, -pad, pad, pad)) & p.rect
     words = [w for w in p.get_text("words", clip=r) if w[4].strip()]
     if not words:
@@ -403,23 +407,39 @@ def safe_eval(expr: str) -> float:
     return float(ev(ast.parse(expr, mode="eval")))
 
 
-def apply_calculator(text: str) -> tuple[str, dict]:
+_ARITH = re.compile(r"\d\s*[-+*/^×÷]\s*[\d(]|[a-z]\(")
+
+
+def apply_calculator(text: str, lookup: bool = False) -> tuple[str, dict]:
     """If the reply has a CALC line, evaluate it and append 'ANSWER: <result>' (the scorer reads the
-    last ANSWER line). An explicit CANNOT_DETERMINE answer is kept."""
+    last ANSWER line). An explicit CANNOT_DETERMINE answer is kept.
+
+    The FIRST CALC line that contains arithmetic and evaluates is used: a 2B model sometimes follows
+    a correct CALC with a loop of junk lines ('CALC: 181.567' x 20, problems log 3.8).
+    lookup=True (the question asks for a value, not a calculation; answer_check.needs_calculation):
+    a CALC is ignored unless the model's ANSWER defers to it ('ANSWER: CALC')."""
     calls = re.findall(r"\bCALC\s*[:：]\s*(.+?)\s*$", text, flags=re.IGNORECASE | re.MULTILINE)
     info: dict = {"calc": None, "calc_result": None, "calc_error": None}
     final = re.findall(r"ANSWER\s*[:：]\s*(.+)", text, flags=re.IGNORECASE)
     if not calls or (final and "CANNOT" in final[-1].upper()):
         return text, info
-    info["calc"] = re.split(r";|\bANSWER\b", calls[-1], flags=re.IGNORECASE)[0].strip()
-    # a bare number ('CALC: 3.35', 'CALC: (68)') is a lookup, not arithmetic: keep the model's ANSWER
-    if not re.search(r"\d\s*[-+*/^×÷]\s*[\d(]|[a-z]\(", info["calc"]):
-        info["calc_error"] = "no arithmetic"
+    exprs = [re.split(r";|\bANSWER\b", c, flags=re.IGNORECASE)[0].strip() for c in calls]
+    info["calc"] = exprs[0]
+    if lookup and final and final[-1].strip().upper() != "CALC":
+        info["calc_error"] = "lookup question: CALC ignored"
         return text, info
-    try:
-        v = safe_eval(info["calc"])
-    except Exception as e:  # noqa: BLE001  keep the model's own answer
-        info["calc_error"] = repr(e)
-        return text, info
-    info["calc_result"] = v
-    return f"{text}\nANSWER: {round(v, 4)}", info
+    errors = []
+    for e in exprs:
+        # a bare number ('CALC: 3.35', 'CALC: (68)') is a lookup, not arithmetic: keep the model's ANSWER
+        if not _ARITH.search(e):
+            errors.append("no arithmetic")
+            continue
+        try:
+            v = safe_eval(e)
+        except Exception as ex:  # noqa: BLE001  try the next line, else keep the model's own answer
+            errors.append(repr(ex))
+            continue
+        info.update(calc=e, calc_result=v)
+        return f"{text}\nANSWER: {round(v, 4)}", info
+    info["calc_error"] = errors[0]
+    return text, info
