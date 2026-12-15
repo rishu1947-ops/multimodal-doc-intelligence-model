@@ -524,7 +524,15 @@ Measured with values@3 on the 61 answerable questions (original / natural), base
 Each word-level change fixed some questions and broke others; the reranker was worse throughout. Kept as
 opt-in options (`RegionIndex(intro=..., abbreviations=...)`, off). **What does help:** showing more regions.
 values@k for k = 3 / 5 / 6 / 8 is 59 / 60 / 61 / 61 and 51 / 53 / 54 / 55. The 2B model got worse with more
-evidence (3.9); the 4B model may not. Next: answer runs with `--k-regions 5` and `6`.
+evidence (3.9); the 4B model may not.
+
+**Answer run with k = 6 (natural wording):** 78% and 7 wrong numbers, against 83% and 3 wrong at k = 3
+(2 fixed, 5 broken). The evidence is there more often, but the extra regions lead the 4B model to the wrong
+table too (provision for credit losses 378 instead of −1,113). k stays 3.
+
+Runs on this machine: Ollama and eval runs started as Claude Code background jobs were twice stopped for low
+system memory. The Ollama desktop app plus evals in foreground chunks of ~22 questions (under 4 min each,
+merged afterwards) worked.
 
 ---
 

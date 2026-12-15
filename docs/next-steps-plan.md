@@ -10,7 +10,7 @@ Goals: a clear accuracy target on a held-out set, a working demo, and a portfoli
 Time is open-ended, so each phase ends at a **decision point** instead of a deadline.
 
 Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2: qwen3.5:4b is the new default
-(89% / 83%, 16 Dec). Phase 4B (retrieval): ranking changes gave no gain; next, answer runs with k = 5–6.
+(89% / 83%, 16 Dec). Phase 4B (retrieval): no change beat k = 3 BM25 (16 Dec). Next: Phase 3, a larger eval set.
 
 ## Verdict
 
@@ -249,6 +249,18 @@ only the model differs.
   (`--k-regions 5`, `--k-regions 6`). Of the 7 natural-wording misses left at k = 6, one (`stock-leader`)
   is a metric artifact: a text answer whose gold box is an image chart; the table beside it holds the
   answer and the 4B model answers it correctly.
+
+  **Answer run, k = 6, natural wording (`20261216-014814_regions-k6_*`, merged from 3 foreground chunks):
+  78%, 7 wrong numbers**, against 83% and 3 wrong at k = 3. values@6 is 89% (85% at k = 3), but 2 fixed and
+  5 broken: more regions distract the 4B model too (provision for credit losses read from another table,
+  378 for −1,113; comp ratio from the wrong table). k stays 3. k = 5 and the original wording were not run:
+  the direction is clear and three retrieval changes in a row gave no gain.
+
+  **Conclusion for Phase 4B:** with this model, retrieval at k = 3 is as good as cheap changes make it.
+  Every change measured since 15 Dec moved 2–5 questions, the size of the noise band on 65 questions,
+  so the next step is Phase 3 (a larger question set with a locked test split): without it the remaining
+  ideas (a finance-tuned reranker, a bigger model on Colab, the answering model picking regions) can't be
+  told apart from noise.
 - **4C. Multi-source questions without regex.** The model (bigger) lists the parts, and the existing
   per-part lookup in `docintel/decompose.py` runs on each.
 - **4D. Remove rules that don't pay.** With the chosen model, turn off each of: format repair, answer-type
