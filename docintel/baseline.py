@@ -75,6 +75,10 @@ UNIT_HINTS = {
     "usd_bn": "Give the number in billions of US dollars (e.g. 12.34).\n",
     "usd_mn": "Give the number in millions of US dollars (e.g. 123).\n",
     "usd": "Give the number in US dollars.\n",
+    "usd_tn": "Give the number in trillions of US dollars (e.g. 1.2).\n",
+    "usd_k": "Give the number in thousands of US dollars (e.g. 850).\n",
+    "bps": "Give the number in basis points (e.g. 25).\n",
+    "ratio": "Give the ratio as a plain number (e.g. 12.3).\n",
     "pct": "Give the number as a percentage without the % sign (e.g. 12.5).\n",
     "index": "Give the number as it would appear on the chart's value axis.\n",
 }

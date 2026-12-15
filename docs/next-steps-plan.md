@@ -10,7 +10,8 @@ Goals: a clear accuracy target on a held-out set, a working demo, and a portfoli
 Time is open-ended, so each phase ends at a **decision point** instead of a deadline.
 
 Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2: qwen3.5:4b is the new default
-(89% / 83%, 16 Dec). Phase 4B (retrieval): no change beat k = 3 BM25 (16 Dec). Next: Phase 3, a larger eval set.
+(89% / 83%, 16 Dec). Phase 4B (retrieval): no change beat k = 3 BM25 (16 Dec). Phase 3 started 16 Dec: locked
+Morgan Stanley test set built (201 items, not yet signed off); next: sign-off, then grow the GS dev set.
 
 ## Verdict
 
@@ -219,6 +220,27 @@ only the model differs.
 - Human sign-off on gold answers (`verified=true`), starting with the test set.
 - **Noise rule:** a change is kept only if it wins by more than the noise band on dev (measure the band by
   running 2–3 prompt paraphrases of the current setup) and doesn't lose on test.
+
+**Progress (16 Dec 2026).**
+
+- Test set built: `data/morgan_stanley_2025/`, from Morgan Stanley's 2025 shareholder letter
+  (16 pp.) and FY2025 Form 10-K (160 pp.).
+  - 201 items: 46 from the letter, 155 from the 10-K.
+  - By modality: chart 58 / table 112 / text 22 / cross 9.
+  - By source: printed label 36 / table 84 / text 22 / derived 51 / unanswerable 8.
+  - Natural wording only.
+  - `check_golden.py`: 201/201 answers (or inputs) are printed in their evidence boxes, and every
+    box is a region the index returns.
+  - The PDFs are gitignored; the README has the download links.
+- Golden schema: `inputs` (derived items carry their printed inputs), `alt_evidence` (copies of
+  the same value elsewhere, counted by hit@k and region@k), and `split`. `evaluate.py` now loads
+  the `check_golden.py` next to the golden file. Goldman runs are unchanged.
+- Not run: only a 2-item plumbing check of the evaluator, which was deleted. The first real run
+  happens at the end of the next phase.
+- To do:
+  - Human sign-off: add ids to `VERIFIED` in `build_golden.py`.
+  - About 50 new GS dev questions.
+  - Measure the noise band.
 
 ## Phase 4: Fix by bucket, not by question (order set by Phase 2)
 

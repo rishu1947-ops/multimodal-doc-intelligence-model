@@ -12,8 +12,9 @@ Region pipeline only:
                         (>= 50% of the smaller box, same page)
   values@k   region@k, or every number the answer needs is printed in the retrieved regions (the
              answer for lookups; the recorded inputs, or the answer itself, for derived items;
-             data/goldman_2025/check_golden.py). Values printed in several places (p. 96 repeated on p. 244) are
-             found in either copy; region@k counts the copy as a miss.
+             check_golden.py next to the golden file). Values printed in several places (p. 96 repeated on
+             p. 244) are found in either copy; region@k counts a copy only if the item lists it in
+             `alt_evidence` (Morgan Stanley test set), and hit@k likewise.
   ungated  answer before the evidence check (answer_check.gate)
   wrong    a number was given and it is wrong (abstaining is not counted): lower is better
 """
@@ -34,17 +35,23 @@ METRICS = ("answer", "ungated", "wrong", "hit@1", "hit@k", "all@k", "region@1", 
 PIPELINES = ("pages", "regions")
 
 
-def retrieval_flags(retrieved: list, gold_pages: set[int], k: int) -> dict:
+def retrieval_flags(retrieved: list, gold_pages: set[int], k: int, alt_pages: set[int] = frozenset()) -> dict:
+    """alt_pages: other pages that print the same values (golden `alt_evidence`); they count for
+    hit@1 / hit@k but not for all@k, which asks for every page in `evidence`."""
     top = [p for p, _ in retrieved]
-    return {"hit@1": bool(top) and top[0] in gold_pages,
-            "hit@k": bool(gold_pages & set(top[:k])),
+    ok = gold_pages | alt_pages
+    return {"hit@1": bool(top) and top[0] in ok,
+            "hit@k": bool(ok & set(top[:k])),
             "all@k": gold_pages <= set(top[:k])}
 
 
-def _golden_checker():
-    """data/goldman_2025/check_golden.py (a script, not a package module)."""
+def _golden_checker(golden: Path | None = None):
+    """The check_golden.py next to the golden file (a script, not a package module); the
+    Goldman Sachs one by default."""
     import importlib.util
-    path = ROOT / "data/goldman_2025/check_golden.py"
+    path = golden.parent / "check_golden.py" if golden else None
+    if not path or not path.exists():
+        path = ROOT / "data/goldman_2025/check_golden.py"
     spec = importlib.util.spec_from_file_location("check_golden", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -59,7 +66,8 @@ def needed_values(item: dict, cg) -> list[list[float]]:
     if item["answer_type"] != "numeric":
         return []
     if item["source"] == "derived":
-        return [s for s in (cg.DERIVED_INPUTS.get(item["id"]), [item["answer"]]) if s]
+        inputs = item.get("inputs") or getattr(cg, "DERIVED_INPUTS", {}).get(item["id"])
+        return [s for s in (inputs, [item["answer"]]) if s]
     return [[item["answer"]]]
 
 
@@ -95,7 +103,7 @@ def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_u
     rdir.mkdir(parents=True, exist_ok=True)
     preds = rdir / "predictions.jsonl"
     indexes: dict[str, PageIndex] = {}
-    cg, docs = (_golden_checker(), {}) if pipeline == "regions" else (None, {})
+    cg, docs = (_golden_checker(golden), {}) if pipeline == "regions" else (None, {})
 
     with open(preds, "w", encoding="utf-8") as fout:
         for it in items:
@@ -104,6 +112,7 @@ def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_u
                                       else PageIndex.load(ROOT / it["doc"], mode=mode))
             ix = indexes[it["doc"]]
             gold_pages = {e["page"] for e in it["evidence"]}
+            alt_pages = {e["page"] for e in it.get("alt_evidence", [])}
             hint = UNIT_HINTS.get(it.get("unit", ""), "")
             err = None
 
@@ -130,7 +139,8 @@ def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_u
             regions = {}
             if pipeline == "regions":
                 ev = res.get("evidence", [])
-                on_gold = [any(r["page"] == g["page"] and overlaps(r["bbox"], g["bbox"]) for g in it["evidence"])
+                gold_boxes = it["evidence"] + it.get("alt_evidence", [])
+                on_gold = [any(r["page"] == g["page"] and overlaps(r["bbox"], g["bbox"]) for g in gold_boxes)
                            for r in ev]
                 regions = {"region@1": bool(on_gold[:1] and on_gold[0]), "region@k": any(on_gold)}
                 if it["doc"] not in docs:
@@ -139,8 +149,8 @@ def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_u
                 regions["values@k"] = regions["region@k"] or values_found(it, ev, docs[it["doc"]], cg)
             rec = {"id": it["id"], "modality": it["modality"], "source": it["source"],
                    "question": it["question"], "gold": it["answer"], "gold_pages": sorted(gold_pages),
-                   **retrieval_flags(res["retrieved"], gold_pages, k), **regions,
-                   "cite": bool(gold_pages & set(res["cited"])) if not retrieval_only else None,
+                   **retrieval_flags(res["retrieved"], gold_pages, k, alt_pages), **regions,
+                   "cite": bool((gold_pages | alt_pages) & set(res["cited"])) if not retrieval_only else None,
                    "answer": s.correct if s else None,
                    "ungated": s_ungated.correct if s_ungated else None,
                    "wrong": (not s.correct and not s.abstained) if s else None,

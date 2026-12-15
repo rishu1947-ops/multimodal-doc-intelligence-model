@@ -11,3 +11,6 @@ results/derender/strategies/
 # third-party source document (download separately; see README)
 annual-report.pdf
 cache/
+
+# third-party filings (Phase 3 test set); download links in data/morgan_stanley_2025/README.md
+data/morgan_stanley_2025/pdf/
