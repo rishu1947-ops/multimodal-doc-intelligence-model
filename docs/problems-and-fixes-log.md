@@ -509,6 +509,23 @@ than guess, so wrong numbers dropped most.
 **Decision:** qwen3.5:4b is the default model of `python -m docintel.vanilla`. Left: 7 of 11 natural-wording
 misses are retrieval, 3 are abstentions on cross questions with the evidence shown.
 
+### 3.13 Retrieval for natural wording: ranking changes didn't help (16 Dec)
+
+**Problem:** with qwen3.5:4b, 7 of 11 natural-wording misses had the evidence outside the top 3 regions.
+Measured with values@3 on the 61 answerable questions (original / natural), baseline 59 / 51.
+
+| # | Problem | Tried | Result |
+|---|---|---|---|
+| 3.13.1 | The three VaR tables on p. 139 have no title and identical rows ("Categories Interest rates $ in millions 2025 2024") | The sentence introducing a table ("The table below presents our average daily VaR.", found for 204 of 231 tables) in its search text | 61 / 49: the VaR tables become distinct, but now outrank the VaR chart (peak, trough) |
+| 3.13.2 | The question says "AWM", the table "Asset & Wealth Management"; the question spells out ROTE, the row says "ROTE" | Abbreviations the document defines (Schwartz–Hearst, 116 found), matched both ways | 58 / 50: "ROE" → "return on equity" pulls in many paragraphs |
+| 3.13.3 | "revenue" vs "revenues" | Plural stemming | 59 / 51, no change; removed |
+| 3.13.4 | Bag-of-words ranking | Cross-encoder reranker `BAAI/bge-reranker-base` over the BM25 top 10 / 20 / 30 (tables as full text or as title + intro + row labels; with and without the table slot) | At best 58 / 48: a general web-trained reranker prefers prose and pushes tables down |
+
+Each word-level change fixed some questions and broke others; the reranker was worse throughout. Kept as
+opt-in options (`RegionIndex(intro=..., abbreviations=...)`, off). **What does help:** showing more regions.
+values@k for k = 3 / 5 / 6 / 8 is 59 / 60 / 61 / 61 and 51 / 53 / 54 / 55. The 2B model got worse with more
+evidence (3.9); the 4B model may not. Next: answer runs with `--k-regions 5` and `6`.
+
 ---
 
 ## 4. Still open

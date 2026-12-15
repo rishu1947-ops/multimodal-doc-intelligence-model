@@ -65,6 +65,7 @@ class Region:
     text: str = ""
     header: str = ""                # the page header
     rows: list[str] = field(default_factory=list, repr=False)   # tables: label text of each row
+    intro: str = ""                 # tables: the sentence introducing it ('The table below presents ...')
     search: list[str] = field(default_factory=list, repr=False)
 
     def evidence(self) -> dict:
@@ -160,12 +161,29 @@ def page_regions(page: fitz.Page, boxes: list[dict]) -> list[Region]:
             continue
         if b["class"] == "table":
             out.append(Region(pno, list(b["bbox"]), "table", heading_for(page, boxes, i, used),
-                              _text(page, b["bbox"]), header, rows=table_row_texts(page, b["bbox"])))
+                              _text(page, b["bbox"]), header, rows=table_row_texts(page, b["bbox"]),
+                              intro=table_intro(page, boxes, i)))
         elif b["class"] in TEXT:
             t = _text(page, b["bbox"])
             if t:
                 out.append(Region(pno, list(b["bbox"]), "text", heading_for(page, boxes, i, used), t, header))
     return out
+
+
+_INTRO = re.compile(r"\btables? (below|above)\b|\bfollowing tables?\b", re.I)
+
+
+def table_intro(page: fitz.Page, boxes: list[dict], i: int) -> str:
+    """The sentence that introduces table i: the closest paragraph above it in the same column that
+    talks about a table ('The table below presents our average daily VaR.'). In a 10-K this sentence,
+    not the table, often says what the table is: the three VaR tables on one page have identical rows."""
+    tb = boxes[i]["bbox"]
+    above = [c for c in boxes if c["class"] in TEXT and 0 <= tb[1] - c["bbox"][3] <= TITLE_GAP
+             and _overlap_x(tb, c["bbox"]) > 0.5]
+    if not above:
+        return ""
+    t = _text(page, max(above, key=lambda c: c["bbox"][3])["bbox"])
+    return t if _INTRO.search(t) else ""
 
 
 def heading_for(page: fitz.Page, boxes: list[dict], i: int, used: set[int]) -> str:
@@ -186,35 +204,99 @@ def kind_hint(question: str) -> str | None:
     return kinds[0] if len(kinds) == 1 else None
 
 
+_ABBR = re.compile(r"\(([A-Z][A-Za-z&]{1,9})\)")
+
+
+def _long_form(before: str, abbr: str) -> str | None:
+    """Schwartz & Hearst (2003): the shortest run of words ending just before '(ABBR)' whose letters
+    spell the abbreviation in order, its first letter starting a word."""
+    s, a = before.rstrip(), [c for c in abbr.lower() if c.isalnum()]
+    si = len(s) - 1
+    for ai in range(len(a) - 1, -1, -1):
+        while si >= 0 and (s[si].lower() != a[ai] or (ai == 0 and si > 0 and s[si - 1].isalnum())):
+            si -= 1
+        if si < 0:
+            return None
+        si -= 1
+    long = s[s.rfind(" ", 0, si + 1) + 1:]
+    return long if len(long.split()) <= len(a) + 3 else None
+
+
+def glossary(texts: list[str]) -> dict[str, list[str]]:
+    """Abbreviations the document defines ('return on average tangible common equity (ROTE)'):
+    abbreviation token -> long-form tokens. Only abbreviations with at least two capitals."""
+    out: dict[str, list[str]] = {}
+    for t in texts:
+        for m in _ABBR.finditer(t):
+            ab = m.group(1)
+            if sum(c.isupper() for c in ab) < 2:
+                continue
+            long = _long_form(t[max(0, m.start() - 120):m.start()], ab)
+            if long:
+                words = tokenize(long)
+                if len(words) >= 2:
+                    out.setdefault(ab.lower(), words)
+    return out
+
+
 class RegionIndex:
     """BM25 over regions. units="rows" (default): tables searched row by row, a table scoring as its
-    best row. units="regions": every region searched whole (the 15 Dec pipeline, kept for ablations)."""
+    best row. units="regions": every region searched whole (the 15 Dec pipeline, kept for ablations).
 
-    def __init__(self, pdf: Path, regions: list[Region], units: str = "rows"):
+    Search text options, both off: each fixed some questions and broke others (16 Dec, values@3 of 61
+    answerable questions, original / natural wording; baseline 59 / 51; next-steps plan Phase 4B):
+      intro          a table's search units include the sentence introducing it (table_intro): 61 / 49.
+                     The three VaR tables on p. 139 become distinct, but then outrank the VaR chart.
+      abbreviations  an abbreviation the document defines and its long form match each other, in the
+                     regions and in the query (glossary): 'AWM' finds 'Asset & Wealth Management': 58 / 50.
+                     'ROE' -> 'return on equity' pulls in many paragraphs.
+    Both: 60 / 52. Plural stemming had no effect (removed); a general cross-encoder reranker
+    (bge-reranker-base) over the top 10-30 made it worse (best 58 / 48)."""
+
+    def __init__(self, pdf: Path, regions: list[Region], units: str = "rows", intro: bool = False,
+                 abbreviations: bool = False):
         if units not in UNITS:
             raise ValueError(f"units must be one of {UNITS}")
         self.pdf = Path(pdf)
         self.regions = regions
         self.units = units
+        self.gloss = glossary([r.text for r in regions]) if abbreviations else {}
+        self._long = {tuple(v): k for k, v in self.gloss.items()}
         texts: list[str] = []
         self.owner: list[int] = []          # search unit -> region index
         for i, r in enumerate(regions):
             r.search = tokenize(f"{r.header}\n{r.title}\n{r.text}")
             parts = r.rows if units == "rows" and r.kind == "table" and r.rows else [r.text]
+            context = f"{r.header}\n{r.title}\n" + (f"{r.intro}\n" if intro and r.intro else "")
             for t in parts:
-                texts.append(f"{r.header}\n{r.title}\n{t}")
+                texts.append(context + t)
                 self.owner.append(i)
-        self.bm25 = BM25([tokenize(t) for t in texts], b=BM25_B_ROWS if units == "rows" else BM25_B)
+        self.bm25 = BM25([self.tokens(t) for t in texts], b=BM25_B_ROWS if units == "rows" else BM25_B,
+                         tok=self.tokens)
+
+    def tokens(self, text: str) -> list[str]:
+        """tokenize, plus (abbreviations=True) the long form of each defined abbreviation and the
+        abbreviation of each long form."""
+        toks = tokenize(text)
+        if self.gloss:
+            extra = [w for t in toks for w in self.gloss.get(t, ())]
+            for long, ab in self._long.items():
+                n = len(long)
+                if any(tuple(toks[j:j + n]) == long for j in range(len(toks) - n + 1)):
+                    extra.append(ab)
+            toks = toks + extra
+        return toks
 
     @classmethod
-    def load(cls, pdf: str | Path, units: str = "rows", **kw) -> "RegionIndex":
+    def load(cls, pdf: str | Path, units: str = "rows", intro: bool = False, abbreviations: bool = False,
+             **kw) -> "RegionIndex":
         """Regions from the cached markdown layout of this PDF (built on first use)."""
         pix = PageIndex.load(pdf, mode="markdown", **kw)
         regions: list[Region] = []
         with fitz.open(pix.pdf) as doc:
             for pno, boxes in enumerate(pix.boxes or []):
                 regions += page_regions(doc[pno], boxes)
-        return cls(pix.pdf, regions, units=units)
+        return cls(pix.pdf, regions, units=units, intro=intro, abbreviations=abbreviations)
 
     def __len__(self) -> int:
         return len(self.regions)

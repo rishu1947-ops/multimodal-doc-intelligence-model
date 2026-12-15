@@ -9,8 +9,8 @@ and progress feels slow. This plan finds *why* and sets the order of work.
 Goals: a clear accuracy target on a held-out set, a working demo, and a portfolio write-up.
 Time is open-ended, so each phase ends at a **decision point** instead of a deadline.
 
-Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2 in progress: qwen3.5:4b is the
-new default (89% / 83%, 16 Dec).
+Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2: qwen3.5:4b is the new default
+(89% / 83%, 16 Dec). Phase 4B (retrieval): ranking changes gave no gain; next, answer runs with k = 5–6.
 
 ## Verdict
 
@@ -231,6 +231,24 @@ only the model differs.
   top ~20 regions (a cross-encoder such as bge-reranker, or the answering model scoring relevance).
   (2) Abbreviation expansion (ROE, ROTE, AWM, VaR, EPS) from a glossary built from the document's own
   "(ROE)" definitions. Target values@3 ≥ 95% on natural wording.
+
+  **Result (16 Dec), values@3 on the 61 answerable questions (original / natural; baseline 59 / 51):**
+
+  | change | original | natural | note |
+  |---|---|---|---|
+  | table intro sentence in the table's search text | 61 | 49 | VaR tables become distinct, then outrank the VaR chart |
+  | abbreviations defined in the document (116, e.g. ROTE, AWM) | 58 | 50 | "ROE" → "return on equity" pulls in paragraphs |
+  | both | 60 | 52 | |
+  | plural stemming | 59 | 51 | no effect; removed |
+  | cross-encoder reranker `bge-reranker-base` over the top 10 / 20 / 30 | ≤ 58 | ≤ 48 | prefers prose; pushes tables down |
+  | **more regions shown: k = 5 / 6 / 8** | 60 / **61** / 61 | 53 / **54** / 55 | no ranking change at all |
+
+  Two kinds of change in a row without a gain, so by the working rules ranking work stops here. Intro and
+  abbreviations are kept as opt-in options of `RegionIndex` (off). The one lever that helps is showing the
+  4B model more regions; whether it *answers* better with k = 5–6 needs an answer run
+  (`--k-regions 5`, `--k-regions 6`). Of the 7 natural-wording misses left at k = 6, one (`stock-leader`)
+  is a metric artifact: a text answer whose gold box is an image chart; the table beside it holds the
+  answer and the 4B model answers it correctly.
 - **4C. Multi-source questions without regex.** The model (bigger) lists the parts, and the existing
   per-part lookup in `docintel/decompose.py` runs on each.
 - **4D. Remove rules that don't pay.** With the chosen model, turn off each of: format repair, answer-type

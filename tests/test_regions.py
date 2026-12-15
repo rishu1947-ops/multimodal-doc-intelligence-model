@@ -109,3 +109,37 @@ def test_table_slot_never_replaces_a_chart():
     rx = RegionIndex("x.pdf", regs)
     top = [r.kind for r, _ in rx.search("firmwide net revenues apple card", k=1, table_slot=True)]
     assert top == ["chart"]
+
+
+def test_table_intro_is_the_sentence_above_that_mentions_a_table():
+    from docintel.vanilla.regions import table_intro
+    doc = fitz.open()
+    p = doc.new_page(width=600, height=800)
+    p.insert_text((40, 95), "The table below presents our average daily VaR.", fontsize=9)
+    p.insert_text((40, 120), "Interest rates 70 72", fontsize=9)
+    p.insert_text((40, 300), "Period-end VaR decreased in 2025.", fontsize=9)
+    p.insert_text((40, 325), "Interest rates 61 66", fontsize=9)
+    boxes = [{"class": "text", "bbox": [35, 85, 300, 100]}, {"class": "table", "bbox": [35, 110, 300, 130]},
+             {"class": "text", "bbox": [35, 290, 300, 305]}, {"class": "table", "bbox": [35, 315, 300, 335]}]
+    assert table_intro(p, boxes, 1) == "The table below presents our average daily VaR."
+    assert table_intro(p, boxes, 3) == ""            # the paragraph above doesn't introduce a table
+
+
+def test_glossary_reads_defined_abbreviations():
+    from docintel.vanilla.regions import _long_form, glossary
+    assert _long_form("our return on average tangible common equity", "ROTE") == \
+        "return on average tangible common equity"
+    assert _long_form("in Asset & Wealth Management", "AWM") == "Asset & Wealth Management"
+    g = glossary(["Fixed Income, Currency and Commodities (FICC) and Marcus (Marcus) and (ROTE)"])
+    assert g == {"ficc": ["fixed", "income", "currency", "and", "commodities"]}   # one capital, no long form: skipped
+
+
+def test_abbreviation_matching_in_search():
+    from docintel.vanilla.regions import Region
+    regs = [Region(1, [0, 0, 1, 1], "text", text="Asset & Wealth Management (AWM) pre-tax margin was 25%"),
+            Region(2, [0, 0, 1, 1], "table", text="AWM pre-tax earnings 4,127"),
+            Region(3, [0, 0, 1, 1], "text", text="Net interest income rose")]
+    ix = RegionIndex("x.pdf", regs, units="regions", abbreviations=True)
+    assert "awm" in ix.tokens("asset & wealth management") and "wealth" in ix.tokens("AWM earnings")
+    plain = RegionIndex("x.pdf", regs, units="regions")
+    assert plain.tokens("AWM earnings") == ["awm", "earnings"]

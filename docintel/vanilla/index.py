@@ -34,8 +34,9 @@ def tokenize(text: str) -> list[str]:
 class BM25:
     """Okapi BM25 over pre-tokenized documents."""
 
-    def __init__(self, docs: list[list[str]], k1: float = 1.5, b: float = 0.75):
+    def __init__(self, docs: list[list[str]], k1: float = 1.5, b: float = 0.75, tok=None):
         self.k1, self.b = k1, b
+        self.tok = tok or tokenize          # how a query is tokenized: the same way as the docs
         self.tf = [Counter(d) for d in docs]
         self.len = [len(d) for d in docs]
         self.avg_len = (sum(self.len) / len(docs) if docs else 0.0) or 1.0
@@ -44,7 +45,7 @@ class BM25:
         self.idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
 
     def scores(self, query: str) -> list[float]:
-        terms = set(tokenize(query))
+        terms = set(self.tok(query))
         out = []
         for tf, length in zip(self.tf, self.len):
             norm = self.k1 * (1 - self.b + self.b * length / self.avg_len)
