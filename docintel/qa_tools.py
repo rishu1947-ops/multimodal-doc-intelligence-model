@@ -452,6 +452,13 @@ def safe_eval(expr: str) -> float:
 
 
 _ARITH = re.compile(r"\d\s*[-+*/^×÷]\s*[\d(]|[a-z]\(")
+# '**CALC:** x', '**ANSWER**: x', '*SOURCE:* x': Markdown emphasis around the line labels (bigger
+# models write Markdown). Only the label is touched: '**' inside an expression is a power.
+_MD_LABEL = re.compile(r"\*{1,2}(CALC|ANSWER|SOURCE)\*{0,2}\s*([:：])\s*\*{0,2}\s*", re.IGNORECASE)
+
+
+def normalize_labels(text: str) -> str:
+    return _MD_LABEL.sub(lambda m: f"{m.group(1).upper()}: ", text)
 
 
 def apply_calculator(text: str, lookup: bool = False) -> tuple[str, dict]:
@@ -461,7 +468,11 @@ def apply_calculator(text: str, lookup: bool = False) -> tuple[str, dict]:
     The FIRST CALC line that contains arithmetic and evaluates is used: a 2B model sometimes follows
     a correct CALC with a loop of junk lines ('CALC: 181.567' x 20, problems log 3.8).
     lookup=True (the question asks for a value, not a calculation; answer_check.needs_calculation):
-    a CALC is ignored unless the model's ANSWER defers to it ('ANSWER: CALC')."""
+    a CALC is ignored unless the model's ANSWER defers to it ('ANSWER: CALC').
+    A bare number ('CALC: -1380') is a looked-up value, not arithmetic: it is used only when no CALC
+    line has arithmetic and the ANSWER defers to it ('CALC: -1380' then 'ANSWER: CALC').
+    Markdown emphasis around the CALC / ANSWER / SOURCE labels is removed first (normalize_labels)."""
+    text = normalize_labels(text)
     calls = re.findall(r"\bCALC\s*[:：]\s*(.+?)\s*$", text, flags=re.IGNORECASE | re.MULTILINE)
     info: dict = {"calc": None, "calc_result": None, "calc_error": None}
     final = re.findall(r"ANSWER\s*[:：]\s*(.+)", text, flags=re.IGNORECASE)
@@ -485,5 +496,13 @@ def apply_calculator(text: str, lookup: bool = False) -> tuple[str, dict]:
             continue
         info.update(calc=e, calc_result=v)
         return f"{text}\nANSWER: {round(v, 4)}", info
+    if final and final[-1].strip().upper() == "CALC":       # the answer is the CALC line's own value
+        for e in exprs:
+            try:
+                v = safe_eval(e)
+            except Exception:  # noqa: BLE001
+                continue
+            info.update(calc=e, calc_result=v)
+            return f"{text}\nANSWER: {round(v, 4)}", info
     info["calc_error"] = errors[0]
     return text, info

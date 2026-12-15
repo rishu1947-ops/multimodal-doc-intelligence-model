@@ -9,7 +9,8 @@ and progress feels slow. This plan finds *why* and sets the order of work.
 Goals: a clear accuracy target on a held-out set, a working demo, and a portfolio write-up.
 Time is open-ended, so each phase ends at a **decision point** instead of a deadline.
 
-Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2 started (15 Dec).
+Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2 in progress: qwen3.5:4b is the
+new default (89% / 83%, 16 Dec).
 
 ## Verdict
 
@@ -199,7 +200,12 @@ only the model differs.
   1 wrong. Original wording: format glitches from a prompt written for the 2B model: `CALC: -1380` then
   `ANSWER: CALC` on a lookup (the bare number is never used), `**CALC:**` in Markdown bold, and
   `max(...)` for "which year" (the value, not the year).
-- Not yet run: `--formulas` with this model, the gold-evidence column, the Colab and hosted models.
+- **Format fixes (16 Dec):** Markdown labels (`**CALC:**`) are read, and a bare-number CALC is used when the
+  ANSWER defers to it (`CALC: -1380` / `ANSWER: CALC`). Original wording 86% → **89%** (2 fixed, 0 broken,
+  1 wrong number); natural wording unchanged at **83%** (identical replies). qwen3.5:4b is now the default
+  model of `python -m docintel.vanilla` (`20261215-235647_*`, `20261216-001040_*`).
+- Not yet run: `--formulas` with this model (a run was stopped at 20/65 when the machine ran low on memory),
+  the gold-evidence column, the Colab and hosted models.
 
 ## Phase 3: Fix the measurement (2–4 days, runs alongside Phase 2)
 

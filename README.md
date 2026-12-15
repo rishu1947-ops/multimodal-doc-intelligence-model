@@ -102,7 +102,7 @@ PDF -> pymupdf4llm layout -> regions: tables, charts (picture + title + legend),
        charts/tables only if the question names one, else the best table keeps one of the 3 places
     -> evidence: tables as year-labelled rows, charts as data tables (vector / raster parser, else VLM),
        exact text, units aligned; multi-source questions looked up part by part
-    -> qwen3-vl:2b-instruct writes CALC / ANSWER / SOURCE
+    -> qwen3.5:4b (default since 16 Dec; qwen3-vl:2b-instruct before) writes CALC / ANSWER / SOURCE
        (no ANSWER line, e.g. a repetition loop: one short call restates the draft's answer)
     -> answer rules: first valid CALC; CALC ignored on lookup questions; 'which year' needs a year;
        evidence check: a number not supported by the evidence is withheld (CANNOT_DETERMINE)
@@ -133,12 +133,19 @@ regions shown (a copy of the table on another page counts).
 | pages, text | 37% | 41 / 65 | – | 45% | 11.8 (mean) |
 | pages, markdown | 43% | 37 / 65 | – | 49% | 12.2 (mean) |
 | regions, 15 Dec (whole regions, no repair) | 74% | 9 / 65 | 95% | 77% | 4.7 |
-| **regions, now** | **83%** | **10 / 65** | **97%** | **92%** | 4.2 |
+| regions, qwen3-vl:2b (15 Dec) | 83% | 10 / 65 | 97% | 92% | 4.2 |
+| **regions, qwen3.5:4b (now)** | **89%** | **1 / 65** | **97%** | **92%** | 10.9 |
 | regions 15 Dec, natural wording | 55% | 18 / 65 | 63% | 37% | 3.9 |
-| **regions now, natural wording** | **68%** | **18 / 65** | **85%** | **49%** | 4.6 |
+| regions, qwen3-vl:2b, natural wording | 68% | 18 / 65 | 85% | 49% | 4.6 |
+| **regions, qwen3.5:4b (now), natural wording** | **83%** | **3 / 65** | **85%** | **49%** | 9.7 |
 
-Now, by modality: charts 95%, tables 76%, cross-source 3 of 4, text 2 of 2 (natural wording: 68%, 70%, 1 of 4,
-2 of 2). With the evidence given by hand, the tools path scored 94% (`results/qa/`).
+Now (qwen3.5:4b), by modality: charts 91%, tables 92%, cross-source 2 of 4, text 2 of 2 (natural wording: 91%,
+81%, 2 of 4, 2 of 2). With the evidence given by hand, the tools path scored 94% with qwen3-vl:2b (`results/qa/`).
+
+- **The model was the bottleneck.** Swapping qwen3-vl:2b for qwen3.5:4b (same pipeline, same prompt, still fully
+  on the 4 GB GPU) fixed 10 natural-wording questions and broke none; wrong numbers fell from 18 to 3, because the
+  4B model abstains instead of guessing. It is about twice as slow. See `docs/next-steps-plan.md`, Phase 2.
+- **What's left on natural wording is mostly retrieval:** 7 of 11 misses have the evidence outside the top 3.
 
 - **Natural wording is the honest number.** The 15 Dec search found the evidence for 63% of natural questions
   because it relied on questions naming their source. Searching tables row by row and keeping a place for the

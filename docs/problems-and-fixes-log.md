@@ -484,6 +484,31 @@ maps generic wording ("percentage points", "compound annual", "percentage of", "
 - **Decision:** formulas off by default (`--formulas`), kept for bigger models. The formula choice can't be
   handed to the 2B model even when the formula is named for it.
 
+### 3.12 A bigger answering model: qwen3.5:4b (15–16 Dec)
+
+**Problem:** 3.3–3.11 kept patching the 2B model's mistakes, and 3.11 showed it can't follow even a one-line
+formula hint. Was the remaining error the pipeline or the model?
+
+**Test:** `qwen3.5:4b` (4.7B, Q4_K_M, vision + tools, already downloaded) fits fully on the 4 GB GPU (3.05 GiB)
+with `think=False`. Same pipeline and prompt, only the model changed.
+
+| | qwen3-vl:2b | qwen3.5:4b |
+|---|---|---|
+| original wording | 83%, 10 wrong | 86%, 3 wrong → **89%, 1 wrong** after the format fixes below |
+| natural wording | 68%, 18 wrong | **83%, 3 wrong** (10 fixed, 0 broken) |
+| s / question (median) | 4.2–4.6 | 9.7–10.9 |
+
+Calculation misses on natural wording fell from 10 to 1 with the plain prompt. The 4B model abstains rather
+than guess, so wrong numbers dropped most.
+
+| # | Problem (new with the 4B model) | Fix |
+|---|---|---|
+| 3.12.1 | `**CALC:** min(...)` / `**ANSWER:** CALC`: Markdown bold hid the labels | `qa_tools.normalize_labels` strips emphasis around CALC / ANSWER / SOURCE only (`**` inside an expression is a power) |
+| 3.12.2 | `CALC: -1380` then `ANSWER: CALC` on a lookup: the bare number was never used, the answer was "CALC" | A bare-number CALC is used when the ANSWER defers to it and no CALC line has arithmetic |
+
+**Decision:** qwen3.5:4b is the default model of `python -m docintel.vanilla`. Left: 7 of 11 natural-wording
+misses are retrieval, 3 are abstentions on cross questions with the evidence shown.
+
 ---
 
 ## 4. Still open

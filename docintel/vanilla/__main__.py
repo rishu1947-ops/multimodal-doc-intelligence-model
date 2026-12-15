@@ -17,7 +17,8 @@ from .qa import K_IMAGES, K_REGIONS, K_TEXT
 
 
 def _model_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--model", default="qwen3-vl:2b-instruct")
+    p.add_argument("--model", default="qwen3.5:4b",
+                   help="answering model; qwen3.5:4b since 15 Dec (qwen3-vl:2b-instruct before)")
     p.add_argument("--backend", choices=["ollama", "openai"], default="ollama")
     p.add_argument("--base-url", default=None)
     p.add_argument("--num-ctx", type=int, default=8192)

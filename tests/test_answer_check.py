@@ -191,3 +191,21 @@ def test_formula_hint_only_on_calculation_questions(monkeypatch):
     qa.ask_regions(rindex, "What were market making revenues in 2025?", vlm, k_images=0, decomp=False,
                    formulas=True)
     assert "calculator function" not in vlm.prompts[0]
+
+
+def test_bare_number_calc_is_used_when_the_answer_defers_to_it():
+    text, info = apply_calculator("Platform Solutions row\nCALC: -1380\nANSWER: CALC", lookup=True)
+    assert info["calc_result"] == -1380 and text.endswith("ANSWER: -1380.0")
+    # an arithmetic CALC still wins over a bare number, wherever it is
+    _, info = apply_calculator("CALC: 181.567\nCALC: (41453 - 35067) / 35067 * 100\nANSWER: CALC")
+    assert round(info["calc_result"], 2) == 18.21
+    # the model's own answer is kept when it doesn't defer to the CALC
+    text, info = apply_calculator("CALC: 3.35\nANSWER: 2025")
+    assert info["calc_result"] is None and text.endswith("ANSWER: 2025")
+
+
+def test_markdown_labels_are_read():
+    text, info = apply_calculator("**CALC:** min(81.6, 84.8, 76.6, 68.8)\n**ANSWER:** CALC\n**SOURCE**: page 139")
+    assert info["calc_result"] == 68.8 and text.endswith("ANSWER: 68.8")
+    _, info = apply_calculator("**CALC:** ((375.30 / 100) ** (1 / 5) - 1) * 100\n**ANSWER**: CALC")
+    assert round(info["calc_result"], 2) == 30.28           # '**' inside the expression is a power

@@ -1,0 +1,478 @@
+{
+  "slices": {
+    "ALL": {
+      "answer": {
+        "correct": 58,
+        "n": 65
+      },
+      "ungated": {
+        "correct": 58,
+        "n": 65
+      },
+      "wrong": {
+        "correct": 1,
+        "n": 65
+      },
+      "hit@1": {
+        "correct": 60,
+        "n": 65
+      },
+      "hit@k": {
+        "correct": 65,
+        "n": 65
+      },
+      "all@k": {
+        "correct": 62,
+        "n": 65
+      },
+      "region@1": {
+        "correct": 56,
+        "n": 65
+      },
+      "region@k": {
+        "correct": 63,
+        "n": 65
+      },
+      "values@k": {
+        "correct": 63,
+        "n": 65
+      },
+      "cite": {
+        "correct": 59,
+        "n": 65
+      }
+    },
+    "modality=chart": {
+      "answer": {
+        "correct": 20,
+        "n": 22
+      },
+      "ungated": {
+        "correct": 20,
+        "n": 22
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 22
+      },
+      "hit@1": {
+        "correct": 22,
+        "n": 22
+      },
+      "hit@k": {
+        "correct": 22,
+        "n": 22
+      },
+      "all@k": {
+        "correct": 22,
+        "n": 22
+      },
+      "region@1": {
+        "correct": 22,
+        "n": 22
+      },
+      "region@k": {
+        "correct": 22,
+        "n": 22
+      },
+      "values@k": {
+        "correct": 22,
+        "n": 22
+      },
+      "cite": {
+        "correct": 22,
+        "n": 22
+      }
+    },
+    "modality=cross": {
+      "answer": {
+        "correct": 2,
+        "n": 4
+      },
+      "ungated": {
+        "correct": 2,
+        "n": 4
+      },
+      "wrong": {
+        "correct": 1,
+        "n": 4
+      },
+      "hit@1": {
+        "correct": 3,
+        "n": 4
+      },
+      "hit@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "all@k": {
+        "correct": 1,
+        "n": 4
+      },
+      "region@1": {
+        "correct": 3,
+        "n": 4
+      },
+      "region@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "values@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "cite": {
+        "correct": 3,
+        "n": 4
+      }
+    },
+    "modality=table": {
+      "answer": {
+        "correct": 34,
+        "n": 37
+      },
+      "ungated": {
+        "correct": 34,
+        "n": 37
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 37
+      },
+      "hit@1": {
+        "correct": 34,
+        "n": 37
+      },
+      "hit@k": {
+        "correct": 37,
+        "n": 37
+      },
+      "all@k": {
+        "correct": 37,
+        "n": 37
+      },
+      "region@1": {
+        "correct": 31,
+        "n": 37
+      },
+      "region@k": {
+        "correct": 35,
+        "n": 37
+      },
+      "values@k": {
+        "correct": 35,
+        "n": 37
+      },
+      "cite": {
+        "correct": 32,
+        "n": 37
+      }
+    },
+    "modality=text": {
+      "answer": {
+        "correct": 2,
+        "n": 2
+      },
+      "ungated": {
+        "correct": 2,
+        "n": 2
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 2
+      },
+      "hit@1": {
+        "correct": 1,
+        "n": 2
+      },
+      "hit@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "all@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "region@1": {
+        "correct": 0,
+        "n": 2
+      },
+      "region@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "values@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "cite": {
+        "correct": 2,
+        "n": 2
+      }
+    },
+    "source=derived": {
+      "answer": {
+        "correct": 16,
+        "n": 20
+      },
+      "ungated": {
+        "correct": 16,
+        "n": 20
+      },
+      "wrong": {
+        "correct": 1,
+        "n": 20
+      },
+      "hit@1": {
+        "correct": 17,
+        "n": 20
+      },
+      "hit@k": {
+        "correct": 20,
+        "n": 20
+      },
+      "all@k": {
+        "correct": 17,
+        "n": 20
+      },
+      "region@1": {
+        "correct": 16,
+        "n": 20
+      },
+      "region@k": {
+        "correct": 19,
+        "n": 20
+      },
+      "values@k": {
+        "correct": 19,
+        "n": 20
+      },
+      "cite": {
+        "correct": 17,
+        "n": 20
+      }
+    },
+    "source=estimate": {
+      "answer": {
+        "correct": 5,
+        "n": 5
+      },
+      "ungated": {
+        "correct": 5,
+        "n": 5
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 5
+      },
+      "hit@1": {
+        "correct": 5,
+        "n": 5
+      },
+      "hit@k": {
+        "correct": 5,
+        "n": 5
+      },
+      "all@k": {
+        "correct": 5,
+        "n": 5
+      },
+      "region@1": {
+        "correct": 5,
+        "n": 5
+      },
+      "region@k": {
+        "correct": 5,
+        "n": 5
+      },
+      "values@k": {
+        "correct": 5,
+        "n": 5
+      },
+      "cite": {
+        "correct": 5,
+        "n": 5
+      }
+    },
+    "source=printed_label": {
+      "answer": {
+        "correct": 10,
+        "n": 12
+      },
+      "ungated": {
+        "correct": 10,
+        "n": 12
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 12
+      },
+      "hit@1": {
+        "correct": 12,
+        "n": 12
+      },
+      "hit@k": {
+        "correct": 12,
+        "n": 12
+      },
+      "all@k": {
+        "correct": 12,
+        "n": 12
+      },
+      "region@1": {
+        "correct": 12,
+        "n": 12
+      },
+      "region@k": {
+        "correct": 12,
+        "n": 12
+      },
+      "values@k": {
+        "correct": 12,
+        "n": 12
+      },
+      "cite": {
+        "correct": 12,
+        "n": 12
+      }
+    },
+    "source=table": {
+      "answer": {
+        "correct": 21,
+        "n": 22
+      },
+      "ungated": {
+        "correct": 21,
+        "n": 22
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 22
+      },
+      "hit@1": {
+        "correct": 21,
+        "n": 22
+      },
+      "hit@k": {
+        "correct": 22,
+        "n": 22
+      },
+      "all@k": {
+        "correct": 22,
+        "n": 22
+      },
+      "region@1": {
+        "correct": 19,
+        "n": 22
+      },
+      "region@k": {
+        "correct": 21,
+        "n": 22
+      },
+      "values@k": {
+        "correct": 21,
+        "n": 22
+      },
+      "cite": {
+        "correct": 19,
+        "n": 22
+      }
+    },
+    "source=text": {
+      "answer": {
+        "correct": 2,
+        "n": 2
+      },
+      "ungated": {
+        "correct": 2,
+        "n": 2
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 2
+      },
+      "hit@1": {
+        "correct": 1,
+        "n": 2
+      },
+      "hit@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "all@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "region@1": {
+        "correct": 0,
+        "n": 2
+      },
+      "region@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "values@k": {
+        "correct": 2,
+        "n": 2
+      },
+      "cite": {
+        "correct": 2,
+        "n": 2
+      }
+    },
+    "source=unanswerable": {
+      "answer": {
+        "correct": 4,
+        "n": 4
+      },
+      "ungated": {
+        "correct": 4,
+        "n": 4
+      },
+      "wrong": {
+        "correct": 0,
+        "n": 4
+      },
+      "hit@1": {
+        "correct": 4,
+        "n": 4
+      },
+      "hit@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "all@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "region@1": {
+        "correct": 4,
+        "n": 4
+      },
+      "region@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "values@k": {
+        "correct": 4,
+        "n": 4
+      },
+      "cite": {
+        "correct": 4,
+        "n": 4
+      }
+    }
+  },
+  "n": 65,
+  "mean_latency_s": 11.33,
+  "model": "qwen3.5:4b",
+  "mode": "markdown",
+  "pipeline": "regions",
+  "k": 3,
+  "k_text": 3,
+  "k_images": 1,
+  "gate": true,
+  "formulas": false,
+  "units": "rows",
+  "golden": "C:\\Users\\rishi\\OneDrive\\Documents\\projects\\multimodal doc intelligence model\\data\\goldman_2025\\golden.jsonl"
+}
