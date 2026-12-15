@@ -459,6 +459,31 @@ any run. In the final runs it withheld one wrong answer (3350 for "which year").
 chosen while looking at these 65 questions (both wordings). Run-to-run sensitivity is about ±4 questions.
 The natural set is a rewording of the same questions, not new ones.
 
+### 3.11 Named formulas for the calculator (15 Dec, evening)
+
+**Why:** a failure report over the latest runs (`scripts/failure_report.py`) showed wrong calculations as the
+largest bucket on both wordings (9 of 11 misses, 10 of 21), with the arithmetic itself always right: the model
+chose the wrong formula or inputs. Plan in `docs/next-steps-plan.md`, Phase 1.
+
+**Built:** `qa_tools.FORMULAS`: `change`, `pct_change`, `points_change`, `share`, `margin`, `ratio`, `cagr`,
+`difference`, `total`, with keyword arguments, callable on the CALC line. Each fixes its own scale; a `%` inside
+a formula call is read as printed (`points_change(new=15.0%, old=7.5%)` = 7.5). `answer_check.formula_hint`
+maps generic wording ("percentage points", "compound annual", "percentage of", "excluding", ...) to one formula.
+
+| | original | natural |
+|---|---|---|
+| baseline | 83% | 68% |
+| all 9 formulas listed in every prompt | 58% | 43% |
+| plain prompt for lookups; one named formula for calculation questions | 83% (3 fixed, 3 broken) | 63% (0 fixed, 3 broken) |
+
+- Listed in every prompt, the formulas were called on lookups ("highest daily VaR" → `difference(115.8, 84.8)`).
+- Named one at a time, the 2B model mostly ignored them (about 6 of 23 calculation questions used one). Told
+  to use `points_change`, it still wrote `(15.0 - 7.5) / 7.5 * 100`.
+- Kept: a valid CALC with no ANSWER line on a calculation question is computed, not sent to format repair
+  (repair had dropped 3 correct CALCs). No effect on the baseline runs.
+- **Decision:** formulas off by default (`--formulas`), kept for bigger models. The formula choice can't be
+  handed to the 2B model even when the formula is named for it.
+
 ---
 
 ## 4. Still open

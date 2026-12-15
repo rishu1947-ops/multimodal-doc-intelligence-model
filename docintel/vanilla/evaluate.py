@@ -74,7 +74,7 @@ def values_found(item: dict, evidence: list[dict], doc, cg) -> bool:
 def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_url: str | None = None,
         num_ctx: int = 8192, k_text: int = K_TEXT, k_images: int = K_IMAGES, limit: int | None = None,
         ids: list[str] | None = None, retrieval_only: bool = False, mode: str = "text",
-        pipeline: str = "pages", k_regions: int = K_REGIONS, gate_answers: bool = True,
+        pipeline: str = "pages", k_regions: int = K_REGIONS, gate_answers: bool = True, formulas: bool = False,
         units: str = "rows") -> Path:
     """pipeline='pages': top pages as text (mode text|markdown) + the top page's image.
     pipeline='regions': layout regions from the markdown conversion, answered with the tools
@@ -118,7 +118,7 @@ def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_u
             else:
                 try:
                     res = (ask_regions(ix, it["question"], vlm, k=k, k_images=k_images, hint=hint,
-                                       gate_answers=gate_answers) if pipeline == "regions"
+                                       gate_answers=gate_answers, formulas=formulas) if pipeline == "regions"
                            else ask(ix, it["question"], vlm, k_text=k_text, k_images=k_images, hint=hint))
                 except GPUPlacementError:
                     raise                      # never silently fall back to CPU
@@ -158,7 +158,7 @@ def run(golden: Path, model: str, out_dir: Path, backend: str = "ollama", base_u
 
     summary = summarize(preds)
     summary.update({"model": None if retrieval_only else model, "mode": mode, "pipeline": pipeline,
-                    "k": k, "k_text": k_text, "k_images": k_images, "gate": gate_answers,
+                    "k": k, "k_text": k_text, "k_images": k_images, "gate": gate_answers, "formulas": formulas,
                     "units": units if pipeline == "regions" else None, "golden": str(golden)})
     (rdir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     (rdir / "summary.md").write_text(to_markdown(summary), encoding="utf-8")

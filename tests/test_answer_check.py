@@ -129,3 +129,65 @@ def test_parse_repair_reads_a_bare_value_as_the_answer():
     assert parse_repair("$13.43 billion  \nSOURCE: page 101") == "ANSWER: $13.43 billion\nSOURCE: page 101"
     assert parse_repair("ANSWER: 2.26\nSOURCE: page 5") == "ANSWER: 2.26\nSOURCE: page 5"
     assert parse_repair("SOURCE: page 3") == "" and parse_repair("  ") == ""
+
+
+def test_formula_hint():
+    from docintel.answer_check import formula_hint
+    cases = {
+        "By how many percentage points did the firm's ROE change from 2023 to 2025?": "points_change",
+        "What was the compound annual growth rate of a $100 investment from 2020 to 2025?": "cagr",
+        "What was the AWM pre-tax margin (pre-tax earnings divided by net revenues) in 2025?": "margin",
+        "By what percentage did net interest income grow from 2024 to 2025?": "pct_change",
+        "What was the year-over-year growth in AWM's total durable revenues from 2024 to 2025?": "pct_change",
+        "What percentage of combined FICC and Equities net revenues in 2025 came from financing?": "share",
+        "What was the effective tax rate (provision for taxes divided by pre-tax earnings) in 2025, "
+        "as a percentage?": "share",
+        "What were Equities net revenues in 2025 excluding financing?": "difference",
+        "What were investment banking and investment management revenues combined in 2025?": "total",
+        "By how much did market making revenues change from 2023 to 2025, in $ millions?": "change(",
+    }
+    for q, fn in cases.items():
+        assert f"CALC: {fn}" in formula_hint(q), q
+    assert formula_hint("What were investment banking revenues in 2025?") == ""   # lookup: no hint
+
+
+def test_evidence_check_reads_formula_arguments():
+    ctx = "ROE 2025: 15.0% 2023: 7.5%"
+    assert check("7.5", "points_change(new=15.0%, old=7.5%)", ctx, lookup=False) == (True, "CALC inputs found")
+    ok, why = check("10", "points_change(new=17.5, old=7.5)", ctx, lookup=False)
+    assert not ok and "17.5" in why
+
+
+def test_formula_hint_only_on_calculation_questions(monkeypatch):
+    """A lookup question's prompt is the plain one; a calculation question's names one formula, and a
+    reply with a valid CALC but no ANSWER line is computed, not sent to format repair."""
+    from types import SimpleNamespace
+    from docintel import qa_tools
+    from docintel.backends import VLMResponse
+    from docintel.vanilla import qa
+
+    region = SimpleNamespace(page=160)
+    monkeypatch.setattr(qa, "retrieve_evidence",
+                        lambda ix, q, k: ([(region, 1.0)], [{"page": 160, "bbox": [0, 0, 9, 9], "kind": "table"}]))
+    monkeypatch.setattr(qa_tools, "build_context",
+                        lambda item, pdf, vlm: ("Market making | 2025: 17,993 | 2023: 18,238", ["table:rows"]))
+
+    class FakeVLM:
+        def __init__(self, reply):
+            self.reply, self.prompts = reply, []
+
+        def ask(self, prompt, images=None, system=None):
+            self.prompts.append(prompt)
+            return VLMResponse(self.reply, 1.0, "fake", {})
+
+    rindex = SimpleNamespace(pdf="x.pdf")
+    vlm = FakeVLM("CALC: change(new=17993, old=18238)\nSOURCE: page 160")
+    r = qa.ask_regions(rindex, "By how much did market making revenues change from 2023 to 2025?", vlm,
+                       k_images=0, decomp=False, formulas=True)
+    assert "calculator function change" in vlm.prompts[0]
+    assert len(vlm.prompts) == 1 and not r["repaired"] and r["calc_result"] == -245 and r["supported"]
+
+    vlm = FakeVLM("ANSWER: 17,993\nSOURCE: page 160")
+    qa.ask_regions(rindex, "What were market making revenues in 2025?", vlm, k_images=0, decomp=False,
+                   formulas=True)
+    assert "calculator function" not in vlm.prompts[0]

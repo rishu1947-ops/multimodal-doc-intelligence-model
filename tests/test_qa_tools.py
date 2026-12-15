@@ -112,3 +112,28 @@ def test_mixed_units_converted_to_millions():
     assert "all dollar amounts below are in $ millions" in ctx and "| 2025 | 3,350 | 11,540 | 14,890 |" in ctx
     ctx, _ = build_context(gold["gs25-m-fin-share-2025"], PDF)   # chart + text, both $bn: no conversion
     assert "$ millions" not in ctx and "| 2025 | 4.25 | 7.2 | 11.45 | 37% |" in ctx
+
+
+@pytest.mark.parametrize("expr,val", [
+    ("points_change(new=15.0, old=7.5)", 7.5), ("points_change(new=15.0%, old=7.5%)", 7.5),
+    ("pct_change(new=58.28, old=36.55)", 59.4528), ("pct_change(8.62, 5.17)", 66.7311),
+    ("change(new=18,390, old=18,635)", -245), ("share(part=14890, total=16679)", 89.2739),
+    ("share(part=2.5, total=total(12.0, 8.4))", 12.2549), ("margin(earnings=4,127, revenue=16,679)", 24.7437),
+    ("ratio(a=3.35, b=2.88)", 1.1632), ("cagr(start=100, end=375.3, years=5)", 30.2794),
+    ("difference(16.54, 7.20)", 9.34), ("total($9,348, $2,223)", 11571)])
+def test_safe_eval_formulas(expr, val):
+    assert safe_eval(expr) == pytest.approx(val, abs=1e-3)
+
+
+@pytest.mark.parametrize("expr", ["share(part=1, whole=2)",          # unknown argument name
+                                  "share(1)",                         # missing argument
+                                  "cagr(start=0, end=5, years=2)",    # undefined growth
+                                  "share(**{'part': 1, 'total': 2})", "open(file=1)", "points(new=1, old=2)"])
+def test_safe_eval_formulas_reject(expr):
+    with pytest.raises(Exception):
+        safe_eval(expr)
+
+
+def test_calculator_uses_a_formula():
+    text, info = apply_calculator("ROE row -> CALC: points_change(new=15.0%, old=7.5%)\nANSWER: CALC")
+    assert info["calc_result"] == pytest.approx(7.5) and text.endswith("ANSWER: 7.5")

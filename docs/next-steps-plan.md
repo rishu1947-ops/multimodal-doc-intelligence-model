@@ -9,7 +9,7 @@ and progress feels slow. This plan finds *why* and sets the order of work.
 Goals: a clear accuracy target on a held-out set, a working demo, and a portfolio write-up.
 Time is open-ended, so each phase ends at a **decision point** instead of a deadline.
 
-Written 15 Dec 2026. Status: Phase 0 done (15 Dec); Phase 1 next.
+Written 15 Dec 2026. Status: Phase 0 done; Phase 1 done, no gain with the 2B model; Phase 2 started (15 Dec).
 
 ## Verdict
 
@@ -109,7 +109,36 @@ CALC: cagr(start=100, end=375.3, years=5)
 | `margin(earnings, revenue)` | earnings / revenue × 100 | % |
 | `ratio(a, b)` | a / b | × |
 | `cagr(start, end, years)` | ((end / start)^(1 / years) − 1) × 100 | % |
+| `difference(a, b)` | a − b ("A excluding B"; added in the build because `change(new=, old=)` reads wrongly there) | unit of the inputs |
 | `total(a, b, ...)` | a + b + ... | unit of the inputs |
+
+**Result (15 Dec): no gain with qwen3-vl:2b. Formulas are off by default (`--formulas` turns them on)
+and kept for testing bigger models.**
+
+| version | original wording | natural wording |
+|---|---|---|
+| baseline (`20261215-134409`, `-135016`) | 83% | 68% |
+| A. menu of all 9 functions in every prompt (`-194016`, `-194607`) | **58%** (2 fixed, 18 broken) | **43%** |
+| B. lookups: plain prompt; calculations: one line naming the function the wording calls for (`-195344`, `-195939`) | 83% (3 fixed, 3 broken) | 63% (0 fixed, 3 broken) |
+
+- **A failed on lookup questions.** Offered functions, the model called one on almost every lookup
+  ("highest daily VaR" → `difference(115.8, 84.8)` = 31). Lookups fell from 38/42 to 28/42.
+- **B kept lookups identical** (all 42 replies byte-for-byte the same as the baseline), but on calculation
+  questions **the 2B model mostly ignored the hint**: a named function on about 6 of 23 questions, free
+  arithmetic for the rest. The ROE question was told to use `points_change` and still got
+  `(15.0 - 7.5) / 7.5 * 100`. When it used a function it sometimes filled in wrong values
+  (`cagr(start=100, end=100, years=5)`).
+- One pipeline fix found on the way and kept: a reply with a valid CALC but no ANSWER line on a calculation
+  question is computed, not sent to format repair (repair had thrown away 3 correct CALCs in A). It changes
+  nothing in the baseline runs (no repaired baseline reply had a valid CALC), so the default pipeline still
+  reproduces 83% / 68%.
+- Conclusion: confirms root cause 1. The formula choice can't be handed to this model, even when the
+  function is named for it. Two attempts without gain, so by the working rules this bucket stops for the
+  2B model. Next: Phase 2.
+
+Built in `docintel/qa_tools.py` (`FORMULAS`, `FORMULA_DOCS`, `safe_eval`), `docintel/answer_check.py`
+(`formula_hint`), `docintel/vanilla/qa.py` (`formulas=`). The hint maps all 22 calculation questions in both
+sets to the intended function; the dividend payout ratio (printed) gets none.
 
 - Each function fixes its own scale (no `* 100` twice, no fraction for a percent, no `* 1000`).
 - The prompt lists the functions with one example each. Free arithmetic stays allowed as a fallback.
@@ -148,6 +177,29 @@ the Phase 1 prompt.
   the 2B stays as "local mode". Phase 4 starts by removing rules that no longer help (4D).
 - Bigger model still fails on calculations → the real tool loop (4A) comes first.
 - Gold-evidence vs retrieved gap is the largest → retrieval (4B) comes first.
+
+**First result (15 Dec): qwen3.5:4b, local.** It was already downloaded: 4.7B parameters, Q4_K_M, vision and
+tool support, 3.05 GiB, 100% on the 4 GB GPU, `think=False`. Same pipeline and prompt as the 2B baseline;
+only the model differs.
+
+| | qwen3-vl:2b | **qwen3.5:4b** |
+|---|---|---|
+| original wording | 83%, 10 wrong numbers | **86%, 3 wrong** (7 fixed, 5 broken) |
+| natural wording | 68%, 18 wrong numbers | **83%, 3 wrong** (10 fixed, **0 broken**) |
+| calculation misses (natural) | 10 | **1** |
+| retrieval misses (natural) | 8 | 7 (now the largest bucket) |
+| s / question | 4.7 | 9.9 |
+
+- The natural-wording gain (+10 questions, none broken) is well outside the ±4 noise band.
+- The calculation bucket nearly disappears: ROE in points, the ×1000 change, inverted shares and
+  "excluding" are all right, **with the plain prompt**. Root cause 1 confirmed: it was the model.
+- The 4B model abstains instead of guessing: wrong numbers fell from 18 to 3. Most remaining misses are
+  CANNOT_DETERMINE.
+- Remaining misses, natural wording: 7 retrieval, 3 abstained with the evidence shown (cross questions),
+  1 wrong. Original wording: format glitches from a prompt written for the 2B model: `CALC: -1380` then
+  `ANSWER: CALC` on a lookup (the bare number is never used), `**CALC:**` in Markdown bold, and
+  `max(...)` for "which year" (the value, not the year).
+- Not yet run: `--formulas` with this model, the gold-evidence column, the Colab and hosted models.
 
 ## Phase 3: Fix the measurement (2–4 days, runs alongside Phase 2)
 

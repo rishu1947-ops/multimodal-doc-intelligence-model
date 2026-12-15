@@ -382,12 +382,52 @@ _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
 _FUNCS = {"round": round, "abs": abs, "min": min, "max": max, "sqrt": math.sqrt, "sum": lambda *a: sum(a)}
 
 
+def _cagr(start, end, years):
+    if years <= 0 or start <= 0 or end < 0:
+        raise ValueError("cagr needs start > 0, end >= 0, years > 0")
+    return ((end / start) ** (1 / years) - 1) * 100
+
+
+# Named financial formulas. The model picks the operation and names the operands; the formula and
+# its scale are fixed here, so a points change can't come out as a % change, a share is always a
+# percent (never a fraction), and nothing is multiplied by 1,000 or by 100 twice. Keyword arguments
+# make the operand order explicit: share(part=..., total=...) can't be inverted by accident.
+FORMULAS = {
+    "change": lambda new, old: new - old,                         # in the unit of the inputs
+    "pct_change": lambda new, old: (new - old) / abs(old) * 100,  # % growth or decline
+    "points_change": lambda new, old: new - old,                  # change of a percentage, in points
+    "share": lambda part, total: part / total * 100,              # part as a % of total
+    "margin": lambda earnings, revenue: earnings / revenue * 100,
+    "ratio": lambda a, b: a / b,
+    "cagr": _cagr,                                                # in %
+    "difference": lambda a, b: a - b,                             # A excluding B
+    "total": lambda *values: sum(values),
+}
+FORMULA_DOCS = {
+    "change": "new minus old, in the unit of the numbers",
+    "pct_change": "percentage growth or decline from old to new",
+    "points_change": "change of a percentage (e.g. ROE), in percentage points",
+    "share": "part as a percentage of total",
+    "margin": "earnings as a percentage of revenue",
+    "ratio": "a divided by b",
+    "cagr": "compound annual growth rate, in %",
+    "difference": "a minus b (A excluding B)",
+    "total": "a plus b plus ...",
+}
+_USES_FORMULA = re.compile(r"\b(" + "|".join(FORMULAS) + r")\s*\(")
+
+
 def safe_eval(expr: str) -> float:
-    """Evaluate plain arithmetic (numbers, + - * / **, parentheses, round/abs/min/max/sqrt/sum)."""
+    """Evaluate plain arithmetic (numbers, + - * / **, parentheses, round/abs/min/max/sqrt/sum) and
+    the named formulas in FORMULAS, which take positional or keyword arguments."""
     expr = expr.strip().strip("`").replace("−", "-").replace("×", "*").replace("÷", "/").replace("^", "**")
     expr = re.sub(r"(?<=\d),(?=\d{3}\b)", "", expr)          # 1,234 -> 1234
     expr = re.sub(r"\$\s?", "", expr)
-    expr = re.sub(r"(\d+(?:\.\d+)?)\s?%", r"(\1/100)", expr)  # 12% -> (12/100)
+    if _USES_FORMULA.search(expr):
+        # the formulas take numbers as printed: points_change(new=15.0%, old=7.5%) is 7.5 points
+        expr = re.sub(r"(\d+(?:\.\d+)?)\s?%", r"\1", expr)
+    else:
+        expr = re.sub(r"(\d+(?:\.\d+)?)\s?%", r"(\1/100)", expr)  # 12% -> (12/100)
 
     def ev(n):
         if isinstance(n, ast.Expression):
@@ -403,6 +443,10 @@ def safe_eval(expr: str) -> float:
             return _OPS[type(n.op)](ev(n.operand))
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _FUNCS and not n.keywords:
             return _FUNCS[n.func.id](*[ev(a) for a in n.args])
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FORMULAS
+                and all(k.arg for k in n.keywords)):           # no **kwargs
+            # an unknown or missing argument name raises TypeError: the CALC is not used
+            return FORMULAS[n.func.id](*[ev(a) for a in n.args], **{k.arg: ev(k.value) for k in n.keywords})
         raise ValueError(f"not allowed: {ast.dump(n)[:60]}")
     return float(ev(ast.parse(expr, mode="eval")))
 

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 
+from .qa_tools import FORMULA_DOCS
 from .scoring import CANNOT, parse_numbers
 
 _DERIVED = re.compile(
@@ -44,6 +45,34 @@ REL_TOL = 0.01
 
 def needs_calculation(question: str) -> bool:
     return bool(_DERIVED.search(question) or _FORMULA.search(question))
+
+
+# Generic financial wording -> the named formula (qa_tools.FORMULAS) it calls for. First match wins,
+# so the specific phrasings come before the general ones ("percentage points" before "percentage").
+_FORMULA_HINTS = [
+    (re.compile(r"percentage points?|how many points", re.I), "points_change(new=..., old=...)"),
+    (re.compile(r"compound annual|\bcagr\b", re.I), "cagr(start=..., end=..., years=...)"),
+    (re.compile(r"\bmargin\b", re.I), "margin(earnings=..., revenue=...)"),
+    (re.compile(r"percent(age)?\b.*\b(grow|grew|increas|decreas|declin|chang)|\b(grow|grew|growth)\b", re.I),
+     "pct_change(new=..., old=...)"),
+    (re.compile(r"percent(age)? of|\bshare of|proportion|as a percent", re.I), "share(part=..., total=...)"),
+    (re.compile(r"\bexcluding\b", re.I), "difference(a, b)"),
+    (re.compile(r"\bcombined\b|\bsum of\b|\bin total\b", re.I), "total(a, b, ...)"),
+    (re.compile(r"\bby how much\b|how much (more|less|higher|lower)|\bchang", re.I), "change(new=..., old=...)"),
+]
+
+
+def formula_hint(question: str) -> str:
+    """The named formula a calculation question's wording points to, as a prompt line, or '' for a
+    lookup question or wording that matches none of them."""
+    if not needs_calculation(question):
+        return ""
+    for pattern, call in _FORMULA_HINTS:
+        if pattern.search(question):
+            name = call.split("(")[0]
+            return (f"For the calculation use the calculator function {name} ({FORMULA_DOCS[name]}): "
+                    f"CALC: {call}\n")
+    return ""
 
 
 def _values(text: str) -> list[float]:

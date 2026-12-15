@@ -94,13 +94,19 @@ def retrieve_evidence(rindex, question: str, k: int = K_REGIONS,
 
 
 def ask_regions(rindex, question: str, vlm, k: int = K_REGIONS, k_images: int = K_IMAGES,
-                hint: str = "", decomp: bool = True, gate_answers: bool = True, repair: bool = True) -> dict:
+                hint: str = "", decomp: bool = True, gate_answers: bool = True, repair: bool = True,
+                formulas: bool = False) -> dict:
     """Retrieve regions, then answer exactly as the `tools` condition does on hand-drawn evidence:
     structured tables, chart data tables (vector / raster parser, else VLM), exact text, unit
     alignment, decomposition of multi-source questions, CALC. Then the answer rules: CALC ignored
     on lookup questions, and the evidence check (answer_check). A reply with no ANSWER line gets
     one format-repair call (answer_check.repair_prompt) before the checks; the answer must also be
-    of the kind the question asks for (answer_check.answer_type_ok)."""
+    of the kind the question asks for (answer_check.answer_type_ok).
+
+    formulas=True: a calculation question's prompt names the one formula (qa_tools.FORMULAS) its
+    wording calls for (answer_check.formula_hint); lookup questions and formulas=False get the
+    15 Dec prompt. Off by default: with qwen3-vl:2b it gave no gain (Phase 1 in
+    docs/next-steps-plan.md); kept for testing bigger models."""
     from .. import answer_check, decompose
     from ..baseline import PROMPT_TOOLS, SYSTEM_TOOLS
     from ..qa_tools import build_context
@@ -113,8 +119,11 @@ def ask_regions(rindex, question: str, vlm, k: int = K_REGIONS, k_images: int = 
                 "calc_result": None, "calc_error": None, "check": "no evidence", "supported": True}
     item = {"question": question, "evidence": evidence}
     pdf = rindex.pdf
-    question_prompt = PROMPT_TOOLS.format(question=question, unit_hint=hint)
     lookup = not answer_check.needs_calculation(question)
+    # lookup questions get the plain prompt: offered formulas, the 2B model called one on almost
+    # every lookup ('highest VaR' -> difference(115.8, 84.8)); see docs/next-steps-plan.md, Phase 1
+    formula_hint = answer_check.formula_hint(question) if formulas else ""
+    question_prompt = PROMPT_TOOLS.format(question=question, unit_hint=hint + formula_hint)
 
     dec = None
     if decomp:
@@ -132,7 +141,9 @@ def ask_regions(rindex, question: str, vlm, k: int = K_REGIONS, k_images: int = 
         if dec:
             lat += dec["latency_s"]
     draft = None
-    if repair and not answer_check.has_answer_line(text):     # prose answer or repetition loop
+    calc_answers = not lookup and apply_calculator(text)[1]["calc_result"] is not None
+    # prose answer or repetition loop; a valid CALC on a calculation question is an answer already
+    if repair and not answer_check.has_answer_line(text) and not calc_answers:
         fix = vlm.ask(answer_check.repair_prompt(question, text))
         lat += fix.latency_s
         fixed = answer_check.parse_repair(fix.text)

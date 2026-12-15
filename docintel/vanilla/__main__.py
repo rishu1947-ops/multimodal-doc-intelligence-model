@@ -41,6 +41,9 @@ def _pipeline_args(p: argparse.ArgumentParser) -> None:
                         "or search every region whole (regions, the 15 Dec pipeline)")
     p.add_argument("--no-gate", action="store_true",
                    help="regions: show answers that fail the evidence check instead of abstaining")
+    p.add_argument("--formulas", action="store_true",
+                   help="regions: name the formula a calculation question calls for (points_change, share, "
+                        "cagr, ...) in its prompt; off by default (no gain with qwen3-vl:2b)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -85,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
             from .qa import ask_regions
             from .regions import RegionIndex
             r = ask_regions(RegionIndex.load(a.pdf, units=a.units), a.question, vlm, k=a.k_regions, k_images=a.k_images,
-                            gate_answers=not a.no_gate)
+                            gate_answers=not a.no_gate, formulas=a.formulas)
         else:
             r = ask(PageIndex.load(a.pdf, mode=a.mode), a.question, vlm, k_text=a.k_text, k_images=a.k_images)
         if a.verbose:
@@ -104,7 +107,7 @@ def main(argv: list[str] | None = None) -> None:
         run(a.golden, a.model, a.out, backend=a.backend, base_url=a.base_url, num_ctx=a.num_ctx,
             k_text=a.k_text, k_images=a.k_images, limit=a.limit, ids=a.ids,
             retrieval_only=a.retrieval_only, mode=a.mode, pipeline=a.pipeline, k_regions=a.k_regions,
-            gate_answers=not a.no_gate, units=a.units)
+            gate_answers=not a.no_gate, formulas=a.formulas, units=a.units)
 
 
 if __name__ == "__main__":
